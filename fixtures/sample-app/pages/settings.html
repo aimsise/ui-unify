@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+<style>
+  body.legacy h1{font-size:1.7em}
+  .set-box{background:#fff;border:1px solid #d5dbe3;border-radius:12px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.2);margin-bottom:18px}
+  .set-box h2{margin:0 0 10px}
+  .set-row{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee;font-size:14px}
+  .danger-zone{border:2px dashed #b91c1c;padding:16px;margin-top:22px;background:#fff}
+  .danger-zone p{font-size:13px;color:#7f1d1d}
+</style>
+</head>
+<body class="legacy">
+<div class="hdr">
+  <span class="hdr-logo">Tidewater Supply</span>
+  <ul class="hdr-nav">
+    <li><a href="/">Dashboard</a></li>
+    <li><a href="/orders">Orders</a></li>
+    <li><a href="/customers">Customers</a></li>
+    <li><a class="on" href="/settings">Settings</a></li>
+    <li><a href="/admin">Admin</a></li>
+  </ul>
+  <span class="hdr-who">Signed in as demo | <a href="/logout">Log out</a></span>
+</div>
+
+<div class="container" style="max-width:760px">
+  <h1>Settings</h1>
+
+  <div class="alert alert-info">Changes on this page apply to the whole workspace.</div>
+  <div class="alert alert-success">Your last export finished without errors.</div>
+  <div class="alert alert-warning">Your API key expires in 12 days.</div>
+  <div class="alert alert-error">The warehouse sync failed on its last run.</div>
+  <div class="notice notice-ok">Password policy check passed.</div>
+
+  <form class="set-box" method="get" action="/settings">
+    <h2>Profile</h2>
+    <div class="form-row">
+      <label class="lbl" for="pname">Display name</label>
+      <input class="form-control" id="pname" name="pname" type="text" value="Dana Whitfield">
+    </div>
+    <div class="form-row">
+      <label class="lbl" for="pmail">Email</label>
+      <input class="form-control" id="pmail" name="pmail" type="text" value="dana.whitfield@example.com">
+    </div>
+    <div class="form-row">
+      <label class="lbl" for="ptz">Time zone</label>
+      <select id="ptz" name="ptz" style="width:200px;padding:3px">
+        <option>UTC</option>
+        <option>America/New_York</option>
+        <option>Europe/Lisbon</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label class="lbl" for="pbio">Short bio</label>
+      <textarea id="pbio" name="pbio" style="width:100%;height:70px">Operations lead.</textarea>
+    </div>
+    <button class="btn btn-primary" type="submit">Save profile</button>
+  </form>
+
+  <form class="set-box" method="get" action="/settings">
+    <h2>Notifications</h2>
+    <div class="set-row"><span>Email me about new orders</span><label class="switch"><input type="checkbox" checked><span class="slider"></span></label></div>
+    <div class="set-row"><span>Email me about returns</span><label class="switch"><input type="checkbox"><span class="slider"></span></label></div>
+    <div class="set-row"><span>Weekly summary</span><label class="switch"><input type="checkbox" checked><span class="slider"></span></label></div>
+    <div class="set-row"><span>Desktop alerts</span><input class="tgl" type="checkbox"></div>
+    <div class="set-row"><span>Low-stock warnings</span><input class="tgl" type="checkbox" checked></div>
+    <div class="form-row" style="margin-top:12px">
+      <label class="lbl" for="digest">Digest frequency</label>
+      <select id="digest" name="digest" style="width:200px;padding:3px">
+        <option>Daily</option>
+        <option>Weekly</option>
+      </select>
+    </div>
+    <button class="button-primary" type="submit">Save notifications</button>
+  </form>
+
+  <form class="set-box" method="get" action="/settings">
+    <h2>Security</h2>
+    <div class="form-row">
+      <label class="lbl" for="pw1">New password</label>
+      <input class="input" id="pw1" name="pw1" type="password" autocomplete="new-password">
+    </div>
+    <div class="form-row">
+      <label class="lbl" for="pw2">Repeat password</label>
+      <input class="input" id="pw2" name="pw2" type="password" autocomplete="new-password">
+    </div>
+    <div class="form-row"><label><input type="checkbox" checked> Require re-login after 8 hours</label></div>
+    <input class="cta" type="submit" value="Save security">
+  </form>
+
+  <div class="danger-zone">
+    <p>These actions are shown for the demo and do nothing.</p>
+    <button class="btn btn-danger" type="button" id="wipe">Delete workspace</button>
+    <button class="link-btn" type="button" id="rekey" style="margin-left:14px">Regenerate API key</button>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+<script>
+document.getElementById('wipe').addEventListener('click', function () { showToast('Nothing was deleted (demo only).'); });
+document.getElementById('rekey').addEventListener('click', function () { showToast('No key was changed (demo only).'); });
+</script>
+</body>
+</html>

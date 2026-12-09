@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orders - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+<link rel="stylesheet" href="/static/orders.css">
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c3-4 6-4 10 0s7 4 10 0v6H2z" fill="#38bdf8"/></svg>
+    Tidewater Supply
+  </a>
+  <nav>
+    <a href="/">Dashboard</a>
+    <a class="active" href="/orders">Orders</a>
+    <a href="/customers">Customers</a>
+    <a href="/settings">Settings</a>
+    <a href="/admin">Admin</a>
+  </nav>
+  <div class="user">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#475569"/><text x="13" y="17" text-anchor="middle" font-size="11" fill="#fff">DW</text></svg>
+    Dana Whitfield
+    <a href="/logout">Log out</a>
+  </div>
+</header>
+
+<main class="container">
+  <div class="page-head">
+    <h1>Orders</h1>
+    <div class="actions">
+      <a class="btnNew" href="/orders">+ Create order</a>
+      <a class="btn btn-secondary" href="/orders">Import</a>
+    </div>
+  </div>
+
+  <div class="notice notice-info">Showing orders from the last 30 days. Older orders are archived.</div>
+
+  <form class="panel filters" method="get" action="/orders" style="padding:12px">
+    <div>
+      <label for="q">Search</label>
+      <input class="field" id="q" name="q" type="text" placeholder="Order or customer">
+    </div>
+    <div>
+      <label for="status">Status</label>
+      <select class="sel" id="status" name="status">
+        <option value="">All statuses</option>
+        <option>Pending</option>
+        <option>Paid</option>
+        <option>Shipped</option>
+        <option>Cancelled</option>
+      </select>
+    </div>
+    <div>
+      <label for="since">Placed since</label>
+      <input class="field" id="since" name="since" type="date" value="2026-01-01">
+    </div>
+    <button class="btn btn-primary" type="submit">Search</button>
+    <button class="btn btn-secondary" type="reset">Reset</button>
+  </form>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <table class="data-table">
+      <thead>
+        <tr><th>Order</th><th>Customer</th><th>Placed</th><th>Total</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody>
+        <tr data-late="1"><td><a class="mono" href="/orders/1042">#1042</a></td><td>Marlow Chandlery</td><td>2026-03-02</td><td>$412.00</td><td><span class="badge badge-wait">Pending</span></td><td><button class="rowDel" type="button" data-order="1042">Delete</button></td></tr>
+        <tr><td class="mono">#1041</td><td>Harbor &amp; Pine</td><td>2026-03-01</td><td>$1,086.50</td><td><span class="badge badge-ok">Paid</span></td><td><button class="rowDel" type="button" data-order="1041">Delete</button></td></tr>
+        <tr><td class="mono">#1040</td><td>Northgate Marine</td><td>2026-02-27</td><td>$239.99</td><td><span class="badge badge-ship">Shipped</span></td><td><button class="rowDel" type="button" data-order="1040">Delete</button></td></tr>
+        <tr><td class="mono">#1039</td><td>Keller Boatworks</td><td>2026-02-26</td><td>$76.20</td><td><span class="badge badge-off">Cancelled</span></td><td><button class="rowDel" type="button" data-order="1039">Delete</button></td></tr>
+        <tr><td class="mono">#1038</td><td>Seaview Co-op</td><td>2026-02-24</td><td>$655.75</td><td><span class="badge badge-ok">Paid</span></td><td><button class="rowDel" type="button" data-order="1038">Delete</button></td></tr>
+        <tr data-late="1"><td class="mono">#1037</td><td>Pell Street Outfitters</td><td>2026-02-21</td><td>$128.40</td><td><span class="badge badge-wait">Pending</span></td><td><button class="rowDel" type="button" data-order="1037">Delete</button></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager">
+    <a class="pg" href="/orders">Prev</a>
+    <span class="pg pg-cur">1</span>
+    <a class="pg" href="/orders">2</a>
+    <a class="pg" href="/orders">3</a>
+    <a class="pg" href="/orders">Next</a>
+  </div>
+</main>
+
+<dialog id="delDialog" class="dlg">
+  <h3>Delete order?</h3>
+  <p id="delText">This removes the order from the list.</p>
+  <div class="dlg-actions">
+    <button class="btn btn-secondary" type="button" id="delCancel">Cancel</button>
+    <button class="btn btn-danger" type="button" id="delConfirm">Delete</button>
+  </div>
+</dialog>
+
+<script src="/static/app.js"></script>
+<script>
+var dlg = document.getElementById('delDialog');
+var pending = null;
+document.querySelectorAll('.rowDel').forEach(function (b) {
+  b.addEventListener('click', function () {
+    pending = b.getAttribute('data-order');
+    document.getElementById('delText').textContent = 'Order #' + pending + ' will be removed from the list.';
+    dlg.showModal();
+  });
+});
+document.getElementById('delCancel').addEventListener('click', function () { dlg.close(); });
+document.getElementById('delConfirm').addEventListener('click', function () {
+  dlg.close();
+  showToast('Order #' + pending + ' deleted (demo only, nothing was changed).');
+});
+// highlight overdue rows (styles applied at runtime)
+document.querySelectorAll('tr[data-late]').forEach(function (tr) {
+  tr.style.backgroundColor = '#fff7ed';
+  tr.style.boxShadow = 'inset 3px 0 0 #f59e0b';
+});
+</script>
+</body>
+</html>

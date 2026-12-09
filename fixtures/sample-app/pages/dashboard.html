@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dashboard - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+<style>
+  /* dashboard only */
+  .btn-export{display:inline-block;padding:8px 14px;border:2px dashed #b45309;border-radius:10px;color:#b45309;background:#fffbeb;font-size:14px;font-weight:600}
+  .btn-export:hover{text-decoration:none;background:#fef3c7}
+  .delta{font-weight:600}
+  .activity{list-style:none;margin:0 0 12px;padding:0}
+  .activity li{padding:7px 0;border-bottom:1px solid #eee;font-size:13px;color:#333}
+  .activity .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:#94a3b8}
+  .tools{display:flex;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c3-4 6-4 10 0s7 4 10 0v6H2z" fill="#38bdf8"/></svg>
+    Tidewater Supply
+  </a>
+  <nav>
+    <a class="active" href="/">Dashboard</a>
+    <a href="/orders">Orders</a>
+    <a href="/customers">Customers</a>
+    <a href="/settings">Settings</a>
+    <a href="/admin">Admin</a>
+  </nav>
+  <div class="user">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#475569"/><text x="13" y="17" text-anchor="middle" font-size="11" fill="#fff">DW</text></svg>
+    Dana Whitfield
+    <a href="/logout">Log out</a>
+  </div>
+</header>
+
+<main class="container">
+  <div class="page-head">
+    <h1>Dashboard</h1>
+    <div class="actions">
+      <a class="btn btn-primary" href="/orders">New order</a>
+      <a class="btn btn-secondary" href="/orders">Export CSV</a>
+      <a class="btn-export" href="/orders">Weekly report</a>
+    </div>
+  </div>
+
+  <div class="notice notice-warn">Carrier pickup for the Friday shipments moved to 14:00. Pack early.</div>
+
+  <div class="grid-4">
+    <div class="card">
+      <div class="stat-label">Open orders</div>
+      <div class="stat-value">128</div>
+      <span class="delta" data-delta="4.2">+4.2%</span> <span class="muted">vs last week</span>
+    </div>
+    <div class="card">
+      <div class="stat-label">Revenue (week)</div>
+      <div class="stat-value">$18,420</div>
+      <span class="delta" data-delta="12.8">+12.8%</span> <span class="muted">vs last week</span>
+    </div>
+    <div class="card">
+      <div class="stat-label">Returns</div>
+      <div class="stat-value">9</div>
+      <span class="delta" data-delta="-3.1">-3.1%</span> <span class="muted">vs last week</span>
+    </div>
+    <div class="card">
+      <div class="stat-label">Avg. fulfil time</div>
+      <div class="stat-value">2.4 d</div>
+      <span class="delta" data-delta="-0.6">-0.6%</span> <span class="muted">vs last week</span>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3 class="card-title">Recent orders</h3>
+      <table class="tbl">
+        <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><a href="/orders/1042">#1042</a></td><td>Marlow Chandlery</td><td>$412.00</td><td><span class="status st-pending">Pending</span></td><td><button class="link-btn" type="button">View</button></td></tr>
+          <tr><td>#1041</td><td>Harbor &amp; Pine</td><td>$1,086.50</td><td><span class="status st-paid">Paid</span></td><td><button class="link-btn" type="button">View</button></td></tr>
+          <tr><td>#1040</td><td>Northgate Marine</td><td>$239.99</td><td><span class="status st-shipped">Shipped</span></td><td><button class="link-btn" type="button">View</button></td></tr>
+          <tr><td>#1039</td><td>Keller Boatworks</td><td>$76.20</td><td><span class="status st-cancelled">Cancelled</span></td><td><button class="link-btn" type="button">View</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">Activity</div>
+      <ul class="activity">
+        <li><span class="dot"></span>Order #1041 marked as paid</li>
+        <li><span class="dot"></span>Order #1040 left the warehouse</li>
+        <li><span class="dot"></span>Customer Seaview Co-op updated their address</li>
+        <li><span class="dot"></span>Order #1039 cancelled by customer</li>
+        <li><span class="dot"></span>Dana Whitfield changed a price list</li>
+      </ul>
+      <div class="tools">
+        <div class="btn-div" onclick="showToast('All activity marked as read.')">Mark all read</div>
+        <button class="button-primary" type="button" id="refresh">Refresh</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+// color the week-over-week deltas by sign (styles applied at runtime)
+document.querySelectorAll('[data-delta]').forEach(function (el) {
+  var v = parseFloat(el.getAttribute('data-delta'));
+  el.style.color = v >= 0 ? '#16a34b' : '#dc2828';
+  el.style.fontSize = '13px';
+});
+document.getElementById('refresh').addEventListener('click', function () { location.reload(); });
+</script>
+</body>
+</html>

@@ -6,6 +6,8 @@ Apps grow. After a few years there are six kinds of primary button, ninety color
 
 It is written in the open [Agent Skills](https://agentskills.io) format and does not depend on any particular agent, programming language or framework. No component workshop tool is needed.
 
+> **Status: beta.** The scripts and both pages pass an end-to-end run against the bundled sample app, on macOS with Node.js 20 and 25. An agent has followed stages 1 and 2 from the text alone. Stages 3 to 8 have not yet been followed by an agent on a real project, and Windows and Linux are untested. Expect rough edges, and please [open an issue](../../issues) when you hit one.
+
 ## How it goes
 
 | # | Stage | The agent | You |

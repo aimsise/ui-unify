@@ -1,0 +1,167 @@
+// Shared helpers for the ui-unify scripts. Node.js built-ins only.
+import { createHash, randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const ASSETS_DIR = path.join(SKILL_DIR, 'assets');
+export const DEFAULT_ROOT = path.join('.local', 'ui-unify');
+
+export const STAGES = ['discover', 'inventory', 'triage', 'proposals', 'design', 'build', 'replace', 'guard'];
+export const ACTIONS = ['adopt', 'adjust', 'redesign', 'merge', 'exception'];
+export const VERDICTS = ['approve', 'revise', 'reject_all', 'later', 'revert'];
+export const TOKEN_GROUPS = ['color', 'type', 'spacing', 'radius', 'shadow'];
+
+/**
+ * Parse `--flag value`, `--flag=value` and bare `--flag` arguments.
+ * Returns { _: [positionals], flag: value | true }.
+ */
+export function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) {
+      out._.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    if (eq !== -1) {
+      out[arg.slice(2, eq)] = arg.slice(eq + 1);
+      continue;
+    }
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith('--')) {
+      out[key] = next;
+      i++;
+    } else {
+      out[key] = true;
+    }
+  }
+  return out;
+}
+
+/** The workspace folder: `--root`, or `.local/ui-unify` under the current directory. */
+export function resolveRoot(args) {
+  return path.resolve(typeof args.root === 'string' ? args.root : DEFAULT_ROOT);
+}
+
+export async function exists(p) {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readJson(file, fallback = undefined) {
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT' && fallback !== undefined) return fallback;
+    throw err;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error(`${file} is not valid JSON: ${err.message}`);
+  }
+}
+
+/** Write through a temporary file so a reader never sees a half-written document. */
+export async function writeFileAtomic(file, data) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tmp, data);
+  await fs.rename(tmp, file);
+}
+
+export async function writeJson(file, value) {
+  await writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export function sha256(data) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** JSON with sorted keys, so equal values always hash the same. */
+export function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function shortHash(value, length = 12) {
+  return sha256(typeof value === 'string' ? value : stableStringify(value)).slice(0, length);
+}
+
+/** True when `target` is `root` itself or inside it. Both are resolved first. */
+export function isInside(root, target) {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/** Paths stored in JSON always use forward slashes, whatever the OS. */
+export function toPosix(p) {
+  return p.split(path.sep).join('/');
+}
+
+export function nowIso() {
+  return new Date().toISOString();
+}
+
+/** Lowercase, hyphenated, safe as a file name and as part of an ID. */
+export function slug(text, fallback = 'item') {
+  const s = String(text ?? '')
+    .normalize('NFKD')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .toLowerCase();
+  return s || fallback;
+}
+
+export function fail(message, code = 1) {
+  process.stderr.write(`ui-unify: ${message}\n`);
+  process.exit(code);
+}
+
+export function emptyDecisions(inventoryRound = 0) {
+  return {
+    version: 1,
+    revision: 0,
+    inventoryRound,
+    direction: null,
+    items: {},
+    captures: [],
+    additions: [],
+    inventoryNotes: [],
+  };
+}
+
+export function emptyFeedback() {
+  return { version: 1, revision: 0, items: {} };
+}
+
+export function emptyProposals() {
+  return { version: 1, items: {} };
+}
+
+/** Every inventory entry (tokens first, then items) as { id, group, entry }. */
+export function allEntries(inventory) {
+  const out = [];
+  for (const group of TOKEN_GROUPS) {
+    for (const entry of inventory?.tokens?.[group] ?? []) out.push({ id: entry.id, group, token: true, entry });
+  }
+  for (const entry of inventory?.items ?? []) out.push({ id: entry.id, group: entry.kind, token: false, entry });
+  return out;
+}

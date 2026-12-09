@@ -1,0 +1,61 @@
+# Stage 6: Build
+
+Goal: the tokens, the shared parts and a catalog page exist in the project, written the way this project writes things, and the user has approved how they look. Existing screens are not touched yet.
+
+## Before changing anything
+
+- Check the working tree. If there are uncommitted changes, tell the user and wait; do not mix your work into theirs.
+- If the project has no version control, keep a copy of every file you are about to change: `snapshot.mjs --label build --project-files <a>,<b>`.
+- Commit only if the user asks you to. Suggest good points to commit (after tokens, after each part).
+
+## 1. Tokens
+
+Move `design/design.tokens.json` to the agreed place in the project as the source of truth, and generate what the app consumes from it:
+
+```
+node <skill>/scripts/tokens-to-css.mjs <path>/design.tokens.json --out <path>/tokens.css
+```
+
+That gives CSS custom properties: `color.brand.primary` becomes `--color-brand-primary`, a shadow is one property, a typography token is one property per part plus a `font` shorthand. Load the file the way the project loads its styles.
+
+If the project has its own mechanism (preprocessor variables, a theme object, a utility-class configuration), produce that format from the tokens instead, in the project's own way. The rule is one source of truth and no hand-edited copies. Note in `DESIGN.md` how to regenerate.
+
+## 2. Shared parts
+
+Build each part in `design/parts.md`:
+
+- in the project's technology and conventions: a component where the project has components, a partial or macro where it has templates, a class with documented markup where it is plain HTML and CSS;
+- with no new framework, library or build step;
+- using tokens only, with no literal colors or sizes;
+- with every state in the spec, including visible focus and disabled;
+- named and placed like the project's existing code.
+
+When a proposal mock-up was approved, the built part must match it. The mock-up is the reference; compare them side by side.
+
+## 3. Catalog page
+
+One page that shows every shared part in every variant and state, using the real parts (not copies of their markup). It is the project's lasting visual reference and replaces the need for a separate component workshop tool.
+
+- Add it the way the project normally adds a page.
+- Keep it out of production in the way agreed in stage 5.
+- Group by part. Show states that need interaction statically where possible (a forced class or attribute), so one screenshot shows them.
+- Include the tokens: color swatches with names, the type scale, spacing, radii, shadows.
+- Text samples in the app's language at realistic lengths; if the app supports a right-to-left language, show one part in it.
+
+## 4. Show it and stop
+
+Add the catalog to `config.json` as a screen, then photograph it:
+
+```
+node <skill>/scripts/capture.mjs pages --only catalog --tag build
+```
+
+Look at the picture yourself first, next to the approved mock-ups and the adopted originals. Fix what is off before asking.
+
+Then ask the user to open the catalog page in the running app and check it. **Stop until they approve.** Corrections here are cheap; after replacement they are not. If they change their mind about a design, go back to stage 4 for that part only.
+
+Move `design/DESIGN.md` into the project (or apply the approved diff).
+
+```
+node <skill>/scripts/status.mjs --set-stage 7 --next "Replace old parts, most used first."
+```

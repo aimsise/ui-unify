@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Order 1042 - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+<link rel="stylesheet" href="/static/orders.css">
+<style>
+  .topbar{height:52px;background:#1e2a3b}
+  .topbar nav a{margin-right:20px;font-size:13px}
+  .topbar .brand{font-size:17px}
+  .radio-row label{margin-right:14px;font-size:13px}
+  .summary dt{font-size:12px;color:#6b7280;margin-top:8px}
+  .summary dd{margin:0;font-size:15px}
+</style>
+</head>
+<body>
+<header class="site-header topbar">
+  <a class="brand" href="/">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14c3-4 6-4 10 0s7 4 10 0v6H2z" fill="#38bdf8"/></svg>
+    Tidewater Supply
+  </a>
+  <nav>
+    <a href="/">Home</a>
+    <a class="active" href="/orders">Orders</a>
+    <a href="/customers">Customers</a>
+    <a href="/settings">Settings</a>
+    <a href="/admin">Admin</a>
+    <a href="/settings">Help</a>
+  </nav>
+  <div class="user">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="#64748b"/><text x="13" y="17" text-anchor="middle" font-size="11" fill="#fff">DW</text></svg>
+    <a href="/logout">Sign out</a>
+  </div>
+</header>
+
+<main class="container">
+  <div class="page-head">
+    <div>
+      <h1 style="font-size:22px;margin-bottom:6px">Order #1042 <span class="pill pill-amber" style="vertical-align:middle;margin-left:8px">Pending</span></h1>
+      <span class="muted">Marlow Chandlery, placed 2026-03-02</span>
+    </div>
+    <div class="actions">
+      <a class="btn btn-secondary" href="/orders">Back to orders</a>
+      <button class="btn btn-danger" type="button">Cancel order</button>
+    </div>
+  </div>
+
+  <div class="notice notice-err">1 field needs attention before this order can be saved.</div>
+
+  <div class="grid-2">
+    <div>
+      <div class="panel">
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" role="tab" data-tab="tab-details">Details</button>
+          <button class="tab" type="button" role="tab" data-tab="tab-shipping">Shipping</button>
+          <button class="tab" type="button" role="tab" data-tab="tab-history">History</button>
+        </div>
+
+        <div id="tab-details">
+          <form id="orderForm" method="get" action="/orders/1042">
+            <div class="form-row">
+              <label class="lbl" for="ref">Order reference</label>
+              <input class="input" id="ref" type="text" value="TW-1042" disabled>
+            </div>
+            <div class="form-row">
+              <label class="lbl" for="cname">Customer name</label>
+              <input class="input" id="cname" name="cname" type="text" value="Marlow Chandlery">
+            </div>
+            <div class="form-row">
+              <label class="lbl" for="email">Contact email</label>
+              <input class="input is-invalid" id="email" name="email" type="text" value="orders@marlow-chandlery" aria-invalid="true" aria-describedby="emailErr">
+              <span class="field-error" id="emailErr">Enter a valid email address.</span>
+            </div>
+            <div class="form-row">
+              <label class="lbl" for="phone">Phone</label>
+              <input class="input" id="phone" name="phone" type="text" value="555-0142">
+            </div>
+            <div class="form-row">
+              <label class="lbl" for="ostatus">Status</label>
+              <select class="sel" id="ostatus" name="ostatus">
+                <option>Pending</option>
+                <option>Paid</option>
+                <option>Shipped</option>
+                <option>Cancelled</option>
+              </select>
+            </div>
+            <div class="form-row radio-row">
+              <span class="lbl">Priority</span>
+              <label><input type="radio" name="prio" value="standard" checked> Standard</label>
+              <label><input type="radio" name="prio" value="express"> Express</label>
+              <label><input type="radio" name="prio" value="overnight"> Overnight</label>
+            </div>
+            <div class="form-row">
+              <label><input type="checkbox" name="gift" value="1"> Gift wrap this order</label>
+            </div>
+            <div class="form-row">
+              <label class="lbl" for="memo">Internal memo</label>
+              <textarea class="memo" id="memo" name="memo" maxlength="200">Customer asked for a call before dispatch.</textarea>
+            </div>
+            <div class="actions" style="display:flex;gap:8px;align-items:center">
+              <button class="btn btn-primary" type="submit">Save changes</button>
+              <button class="btn btn-secondary" type="reset">Discard</button>
+              <button class="btn btn-primary" type="button" disabled>Send invoice</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="tab-shipping" hidden>
+          <p>Ships from the Portside warehouse. Carrier: Eastline Freight. Tracking numbers appear here after dispatch.</p>
+        </div>
+        <div id="tab-history" hidden>
+          <p>2026-03-02 - Order placed by the customer.</p>
+          <p>2026-03-02 - Payment reminder sent.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">Line items</div>
+        <table class="tbl">
+          <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>Galvanized shackle 8 mm</td><td>40</td><td>$212.00</td><td><button class="link-btn" type="button">Remove</button></td></tr>
+            <tr><td>Braided dock line 15 m</td><td>12</td><td>$200.00</td><td><button class="link-btn" type="button">Remove</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="card" style="padding:10px;border-radius:12px">
+        <dl class="summary" style="margin:0">
+          <dt>Total</dt><dd>$412.00</dd>
+          <dt>Payment</dt><dd>Invoice, net 30</dd>
+          <dt>Owner</dt><dd>Dana Whitfield</dd>
+        </dl>
+        <p style="margin:10px 0 0"><button class="link-btn" type="button" id="printLabel">Print label</button></p>
+      </div>
+      <div class="panel" style="margin-top:15px">
+        <div class="panel-head">Notes</div>
+        <p class="muted">No notes yet.</p>
+        <button class="button-primary" type="button" id="addNote">Add note</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="noteModal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="noteTitle">
+    <h3 id="noteTitle">Add note</h3>
+    <textarea class="form-control" id="noteText" rows="4" style="height:auto" placeholder="Write a note"></textarea>
+    <div class="modal-foot">
+      <button class="ob-save" type="button" id="noteSave">Save note</button>
+      <button class="ob-cancel" type="button" id="noteCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+<script>
+// tabs
+document.querySelectorAll('.tab').forEach(function (tab) {
+  tab.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
+    ['tab-details', 'tab-shipping', 'tab-history'].forEach(function (id) {
+      document.getElementById(id).hidden = true;
+    });
+    tab.classList.add('active');
+    document.getElementById(tab.getAttribute('data-tab')).hidden = false;
+  });
+});
+
+// character counter next to the memo (created and styled at runtime)
+var memo = document.getElementById('memo');
+var counter = document.createElement('span');
+counter.style.cssText = 'font-size:12px;color:#94a3b8;float:right;margin-top:3px';
+function updateCount() { counter.textContent = memo.value.length + ' / 200'; }
+memo.parentNode.appendChild(counter);
+memo.addEventListener('input', updateCount);
+updateCount();
+
+// save is a no-op in the fixture
+document.getElementById('orderForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  showToast('Saved (demo only, nothing was stored).');
+});
+document.getElementById('printLabel').addEventListener('click', function () {
+  showToast('Label sent to the demo printer.');
+});
+
+// hand-rolled modal
+var modal = document.getElementById('noteModal');
+document.getElementById('addNote').addEventListener('click', function () { modal.hidden = false; });
+document.getElementById('noteCancel').addEventListener('click', function () { modal.hidden = true; });
+document.getElementById('noteSave').addEventListener('click', function () {
+  modal.hidden = true;
+  showToast('Note added (demo only).');
+});
+</script>
+</body>
+</html>

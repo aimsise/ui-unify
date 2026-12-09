@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Customers - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+<style>
+  .cust-layout{display:grid;grid-template-columns:3fr 1fr;gap:18px;align-items:start}
+  .cust-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .cust-card{background:#fff;border:1px solid #eee;border-radius:10px;padding:12px;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+  .cust-card h3{font-size:15px;margin:8px 0 2px}
+  .cust-card p{margin:0 0 8px;font-size:12px;color:#666}
+  .cust-card .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+  .search-row{display:flex;gap:10px;margin-bottom:16px;max-width:520px}
+  .empty-state{border:2px dashed #b6bfcb;border-radius:12px;padding:28px;text-align:center;color:#666;background:#fcfcfc;margin-top:18px}
+  .side-list{list-style:none;margin:0 0 12px;padding:0}
+  .side-list li{margin-bottom:8px;font-size:13px}
+</style>
+</head>
+<body class="legacy">
+<div class="hdr">
+  <span class="hdr-logo">Tidewater Supply</span>
+  <ul class="hdr-nav">
+    <li><a href="/">Dashboard</a></li>
+    <li><a href="/orders">Orders</a></li>
+    <li><a class="on" href="/customers">Customers</a></li>
+    <li><a href="/settings">Settings</a></li>
+    <li><a href="/admin">Admin</a></li>
+  </ul>
+  <span class="hdr-who">Signed in as demo | <a href="/logout">Log out</a></span>
+</div>
+
+<div class="container">
+  <div class="page-head">
+    <h1>Customers</h1>
+    <a class="btnNew" href="/customers">+ Add customer</a>
+  </div>
+  <p style="font-size:17px;color:#444;margin-bottom:14px">Accounts that ordered in the last 12 months.</p>
+
+  <form class="search-row" method="get" action="/customers">
+    <input class="form-control" type="text" name="q" placeholder="Search customers" aria-label="Search customers">
+    <input class="cta" type="submit" value="Find" style="padding:8px 18px">
+  </form>
+
+  <div class="cust-layout">
+    <div>
+      <div class="cust-grid">
+        <div class="cust-card">
+          <div class="avatar" data-hue="210">MC</div>
+          <h3>Marlow Chandlery</h3>
+          <p>orders@marlow-chandlery.example.com</p>
+          <div class="foot"><span class="pill pill-green">Active</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+        <div class="cust-card">
+          <div class="avatar" data-hue="150">HP</div>
+          <h3>Harbor &amp; Pine</h3>
+          <p>buying@harborpine.example.com</p>
+          <div class="foot"><span class="pill pill-green">Active</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+        <div class="cust-card">
+          <div class="avatar" data-hue="30">NM</div>
+          <h3>Northgate Marine</h3>
+          <p>accounts@northgate.example.com</p>
+          <div class="foot"><span class="pill pill-amber">On hold</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+        <div class="cust-card">
+          <div class="avatar" data-hue="280">KB</div>
+          <h3>Keller Boatworks</h3>
+          <p>office@kellerboat.example.com</p>
+          <div class="foot"><span class="pill pill-red">Closed</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+        <div class="cust-card">
+          <div class="avatar" data-hue="190">SC</div>
+          <h3>Seaview Co-op</h3>
+          <p>coop@seaview.example.com</p>
+          <div class="foot"><span class="pill pill-green">Active</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+        <div class="cust-card">
+          <div class="avatar" data-hue="350">PS</div>
+          <h3>Pell Street Outfitters</h3>
+          <p>hello@pellstreet.example.com</p>
+          <div class="foot"><span class="pill pill-amber">On hold</span><a class="btn btn-secondary btn-sm" href="/orders">Orders</a></div>
+        </div>
+      </div>
+
+      <div class="empty-state">
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="10" width="28" height="22" rx="3" fill="none" stroke="#b6bfcb" stroke-width="2"/><path d="M6 16h28" stroke="#b6bfcb" stroke-width="2"/></svg>
+        <h2 style="font-size:18px;margin:8px 0 4px">No archived customers</h2>
+        <p>Customers with no orders in 12 months show up here.</p>
+        <a class="btn btn-primary" href="/customers">Import customers</a>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">Filters</div>
+      <ul class="side-list">
+        <li><label><input type="checkbox" checked> Active</label></li>
+        <li><label><input type="checkbox"> On hold</label></li>
+        <li><label><input type="checkbox"> Closed</label></li>
+      </ul>
+      <p style="font-size:13px;margin-bottom:6px">Region</p>
+      <select style="width:100%;margin-bottom:12px">
+        <option>All regions</option>
+        <option>North coast</option>
+        <option>South coast</option>
+      </select>
+      <ul class="side-list">
+        <li><button class="link-btn" type="button">Clear filters</button></li>
+        <li><button class="link-btn" type="button">Show archived</button></li>
+        <li><button class="link-btn" type="button">Sort A-Z</button></li>
+      </ul>
+      <div class="btn-div" onclick="showToast('Invitation sent (demo only).')">Invite customer</div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+<script>
+// avatars are styled entirely at runtime from data-hue
+document.querySelectorAll('.avatar').forEach(function (a) {
+  var h = a.getAttribute('data-hue');
+  a.style.cssText = 'width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:bold;color:#fff;background:hsl(' + h + ',55%,45%)';
+});
+</script>
+</body>
+</html>

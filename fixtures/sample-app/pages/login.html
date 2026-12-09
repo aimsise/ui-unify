@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in - Tidewater Supply</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/legacy.css">
+</head>
+<body class="legacy">
+<div class="login-box">
+  <h1>Tidewater Supply</h1>
+  <p class="muted">Order back-office. Sign in to continue.</p>
+  <!--ERROR-->
+  <form method="post" action="/login">
+    <div class="form-row">
+      <label class="lbl" for="username">Username</label>
+      <input class="input" id="username" name="username" type="text" autocomplete="username" required>
+    </div>
+    <div class="form-row">
+      <label class="lbl" for="password">Password</label>
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <input class="cta" type="submit" value="Sign in">
+    <button class="link-btn" type="button" id="forgot" style="margin-left:12px;font-size:13px">Forgot password?</button>
+  </form>
+</div>
+<script src="/static/app.js"></script>
+<script>
+document.getElementById('forgot').addEventListener('click', function () {
+  showToast('Ask an administrator to reset your password (demo).');
+});
+</script>
+</body>
+</html>

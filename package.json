@@ -1,0 +1,13 @@
+{
+  "name": "ui-unify",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An agent skill that takes stock of an existing web app's inconsistent UI and builds a shared design system from it.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/unit.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "demo": "node tests/demo.mjs"
+  }
+}

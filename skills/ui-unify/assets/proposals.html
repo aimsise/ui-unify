@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Design proposals</title>
+<link rel="stylesheet" href="ui/common.css">
+</head>
+<body data-page="proposals">
+<header class="bar" id="bar"></header>
+<div class="layout">
+  <nav class="rail" id="rail"></nav>
+  <main class="main" id="main"><p class="boot" id="boot">Loading. If this text stays, the page has no data yet, or the "ui" folder next to this file is missing.</p></main>
+</div>
+<dialog class="lightbox" id="lightbox"></dialog>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<!--
+  Filling this template by hand: replace the single <script> line between each
+  pair of markers. Keep the markers. The JSON must not contain "</script".
+  DATA   = { "page": "proposals", "projectId": "...", "language": "en", "inventory": {...}, "decisions": {...},
+             "proposals": {...}, "feedback": {...}, "preferences": "..." }
+  LOCALE = the contents of locales/<language>.json (use en.json when unsure)
+-->
+<!-- UIU:DATA:BEGIN -->
+<script id="uiu-data" type="application/json">null</script>
+<!-- UIU:DATA:END -->
+<!-- UIU:LOCALE:BEGIN -->
+<script id="uiu-locale" type="application/json">null</script>
+<!-- UIU:LOCALE:END -->
+<script src="ui/common.js"></script>
+<script src="ui/proposals.js"></script>
+</body>
+</html>

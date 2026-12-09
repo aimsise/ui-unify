@@ -2,6 +2,7 @@
   "name": "ui-unify",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "An agent skill that takes stock of an existing web app's inconsistent UI and builds a shared design system from it.",
   "type": "module",
   "engines": { "node": ">=20" },

@@ -302,7 +302,7 @@ test('page data cannot break out of its script element', async () => {
   assert.equal(JSON.parse(out).note, '</script><script>alert(1)</script>');
 });
 
-test('the skill follows the open format and stays free of product names', async () => {
+test('the skill follows the open format', async () => {
   const text = await fs.readFile(path.join(skill, 'SKILL.md'), 'utf8');
   const front = /^---\n([\s\S]*?)\n---\n/.exec(text)[1].split('\n');
   assert.deepEqual(front.map((l) => l.split(':')[0]), ['name', 'description'], 'only name and description in the front matter');
@@ -314,22 +314,52 @@ test('the skill follows the open format and stays free of product names', async 
   const en = await readJson(path.join(skill, 'assets', 'locales', 'en.json'));
   const ja = await readJson(path.join(skill, 'assets', 'locales', 'ja.json'));
   assert.deepEqual(Object.keys(ja).sort(), Object.keys(en).sort(), 'every language has the same keys');
-  // The names to look for are kept outside the repository on purpose (a list of
-  // product names in the repository would itself break the rule).
-  const banned = (process.env.UIU_BANNED_NAMES || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!banned.length) return;
-  const hits = [];
-  async function walk(dir) {
-    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-      if (['.git', '.local', 'node_modules'].includes(entry.name)) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else {
-        const body = `${entry.name}\n${await fs.readFile(full, 'utf8')}`.toLowerCase();
-        for (const name of banned) if (new RegExp(`(^|[^a-z])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(body)) hits.push(`${path.relative(repo, full)}: ${name}`);
+});
+
+// The files the repository would publish: tracked ones plus new ones that are not
+// ignored. Outside a git checkout, every file except working folders.
+async function publishedFiles() {
+  const git = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: repo, encoding: 'utf8' });
+  const files = [];
+  if (git.status === 0) files.push(...git.stdout.split('\0').filter(Boolean));
+  else {
+    async function walk(dir) {
+      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+        if (['.git', '.local', 'node_modules'].includes(entry.name)) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) await walk(full);
+        else files.push(path.relative(repo, full));
       }
     }
+    await walk(repo);
   }
-  await walk(repo);
+  const out = [];
+  for (const file of files) {
+    const bytes = await fs.readFile(path.join(repo, file)).catch(() => null); // deleted but not yet committed
+    if (bytes) out.push({ file: file.split(path.sep).join('/'), text: bytes.includes(0) ? '' : bytes.toString('utf8') });
+  }
+  return out;
+}
+
+test('the repository stays free of personal paths', async () => {
+  // A home folder followed by a real name. Placeholders such as <you> or $USER pass.
+  const home = /(?:\/Users\/|\/home\/|\b[A-Za-z]:\\Users\\)(?![<$%{])[^\s/\\<>'"`*]+/g;
+  const hits = [];
+  for (const { file, text } of await publishedFiles()) for (const m of text.matchAll(home)) hits.push(`${file}: ${m[0]}`);
+  assert.deepEqual(hits, []);
+});
+
+test('the repository stays free of product names', async (t) => {
+  // The names to look for are kept outside the repository on purpose (a list of
+  // product names in the repository would itself break the rule).
+  let list = process.env.UIU_BANNED_NAMES || '';
+  if (!list.trim()) list = await fs.readFile(path.join(repo, '.local', 'banned-names.txt'), 'utf8').catch(() => '');
+  const banned = list.split(/[,\n]/).map((s) => s.replace(/#.*/, '').trim().toLowerCase()).filter(Boolean);
+  if (!banned.length) return t.skip('no list of names: set UIU_BANNED_NAMES or write .local/banned-names.txt');
+  const hits = [];
+  for (const { file, text } of await publishedFiles()) {
+    const body = `${file}\n${text}`.toLowerCase();
+    for (const name of banned) if (new RegExp(`(^|[^a-z])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(body)) hits.push(`${file}: ${name}`);
+  }
   assert.deepEqual(hits, []);
 });

@@ -107,7 +107,7 @@ npm run demo         inventory the fixture and leave the review page running to 
 
 The end-to-end run copies the fixture to a temporary folder, scans and photographs it, drives both pages (choosing, pasting pictures, saving, reloading, editing from two sides, export and import), takes the inventory a second time, and checks that the project folder is left clean. Its first run installs the browser automation library into that temporary folder.
 
-The skill must stay free of the names of AI products, vendors and models. To check, run the unit tests with `UIU_BANNED_NAMES` set to a comma-separated list of names; the list itself is deliberately not kept in this repository.
+The repository must stay free of the names of AI products, vendors and models, and of personal paths. The unit tests check both. The list of names is deliberately not kept in this repository: set `UIU_BANNED_NAMES` to a comma-separated list, or write one name per line to `.local/banned-names.txt`. Without a list that check is skipped, and the test output says so. See `AGENTS.md` for the rules for contributors.
 
 ## License
 

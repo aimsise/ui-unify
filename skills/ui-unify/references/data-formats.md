@@ -1,0 +1,319 @@
+# Workspace files
+
+Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and option values are fixed English words; free text is in the user's language. Paths inside the files are relative to the workspace and use forward slashes.
+
+## Contents
+
+- [Layout](#layout)
+- [Who writes what](#who-writes-what)
+- [config.json](#configjson)
+- [state.json](#statejson)
+- [scan.json](#scanjson)
+- [inventory.json](#inventoryjson)
+- [decisions.json](#decisionsjson)
+- [proposals.json](#proposalsjson)
+- [feedback.json](#feedbackjson)
+- [preferences.md](#preferencesmd)
+- [Files exported by a page](#files-exported-by-a-page)
+
+## Layout
+
+```
+.local/ui-unify/
+  .gitignore          contains "*": the folder ignores itself
+  config.json         how to reach and capture the app (no secrets)
+  state.json          the stage and what comes next
+  discovery.md        your notes from stage 1
+  scan.json           raw result of the last scan
+  inventory.next.json the draft of the next inventory round, while you curate it
+  curation.json       your changes to the draft
+  inventory.json      the curated inventory (latest round)
+  decisions.json      the user's sorting (latest)
+  proposals.json      proposals and their rounds
+  feedback.json       the user's answers to proposals
+  preferences.md      the user's tastes
+  review.html         the sorting page
+  proposals.html      the proposals page
+  ui/                 scripts and styles for the two pages
+  locales/            page text in languages that are not bundled
+  design/             drafts from stage 5
+  work/               throwaway helpers of your own
+  proposals/          mock-ups, one folder per item, never deleted
+  screenshots/        pictures from the app
+  references/         pictures the user added
+  history/            numbered copies at each milestone
+  tools/              the capture tool, apart from the app
+```
+
+## Who writes what
+
+| File | Written by | The other side |
+|---|---|---|
+| `inventory.json`, `curation.json`, `proposals.json`, `config.json`, `state.json`, `preferences.md` | you | the pages only read them |
+| `decisions.json`, `feedback.json` | the pages | you may edit: raise `revision` by one |
+
+Keeping these apart is what lets an inventory be retaken without losing a single choice. A choice in the page never changes `inventory.json`.
+
+## config.json
+
+```json
+{
+  "version": 1,
+  "language": "en",
+  "app": {
+    "baseUrl": "http://127.0.0.1:3000",
+    "startCommand": "how the app is started, for the record",
+    "locale": "en-US",
+    "timezone": ""
+  },
+  "capture": {
+    "viewport": { "width": 1280, "height": 800 },
+    "deviceScaleFactor": 2,
+    "channel": "",
+    "colorScheme": "light",
+    "settleMs": 150,
+    "blockNonGet": false
+  },
+  "auth": {
+    "loginUrl": "/login",
+    "steps": [
+      { "fill": "#email", "env": "UIU_USER" },
+      { "fill": "#password", "env": "UIU_PASSWORD" },
+      { "click": "button[type=submit]" }
+    ],
+    "successSelector": ""
+  },
+  "screens": [
+    { "id": "orders", "name": "Orders", "url": "/orders" },
+    { "id": "orders-delete", "name": "Orders: delete dialog", "url": "/orders",
+      "steps": [{ "click": ".row-delete" }], "waitFor": "#confirm", "scope": "#confirm" },
+    { "id": "login", "name": "Sign in", "url": "/login", "signedOut": true }
+  ]
+}
+```
+
+- `language`: language of the review pages.
+- `app.locale`, `app.timezone`: what the browser reports to the app during capture. Keep them fixed so pictures are comparable.
+- `capture.channel`: use an installed browser (`chrome`, `msedge`) instead of downloading one.
+- `capture.blockNonGet`: after login, block every request that is not GET, HEAD or OPTIONS.
+- `auth`: `null` when no login is needed. Login counts as done when the browser leaves `loginUrl`, or when `successSelector` appears.
+- Steps: `{ "fill": sel, "env": NAME }` or `{ "fill": sel, "value": text }`, `{ "select": sel, "value": v }`, `{ "click": sel }`, `{ "hover": sel }`, `{ "press": "Escape" }`, `{ "waitFor": sel }`, `{ "wait": 300 }`, `{ "goto": "/path" }`. Secrets always through `env`.
+- Screen: `steps` run after the page loads; `waitFor` waits for a selector; `scope` limits the scan to one element; `signedOut` uses a browser session that never logged in.
+
+## state.json
+
+```json
+{
+  "version": 1,
+  "projectId": "a1b2c3d4e5f6",
+  "stage": 3,
+  "stageName": "triage",
+  "startedBy": "explicit",
+  "confirmed": true,
+  "saveMode": "server",
+  "next": "Wait for the user to sort the inventory.",
+  "parts": { "button-01": "replaced on orders; 3 screens left" },
+  "log": [{ "at": "2026-01-01T10:00:00.000Z", "stage": 3, "note": "Review page handed over." }],
+  "updatedAt": "2026-01-01T10:00:00.000Z"
+}
+```
+
+Change it with `status.mjs --set-stage`, `--next`, `--note`, `--save-mode`, `--confirmed`, or by editing. `parts` is free-form: one line per part saying how far it has got, since parts move through the later stages at different speeds. `confirmed: false` means the work was started from context and the user has not yet said yes.
+
+## scan.json
+
+Written by `capture.mjs scan`. Read it; do not edit it.
+
+- `coverage`: `{ screensTotal, screensCaptured, missed: [{ id, url, reason }] }`
+- `screens[]`: `{ id, name, url, status: "ok" | "missed", reason, screenshot, elementCount, redirectedTo }`
+- `tokens.color[]`: `{ value: "#rrggbb" or "#rrggbbaa", renderedCount, roles: { text, background, border }, screens, sample, similarTo: [{ value, distance }] }`
+- `tokens.type[]`: `{ property: "font-size" | "font-family", value, renderedCount, weights, sample: { text } }`
+- `tokens.spacing[]`, `tokens.radius[]`, `tokens.shadow[]`: `{ value, renderedCount, roles }`
+- `clusters[]`: `{ key, kindGuess, state: "default" | "disabled", styleHash, renderedCount, perScreen, tags, classes, size, style, samples: [{ screen, selector, text, inlineStyle }], thumbnail, near: [{ key, differs: [property] }] }`
+
+`distance` is a perceptual color difference (CIEDE2000): below 2 is hard to tell apart, below 5 is close. `styleHash` is made from the computed look (colors, borders, radius, shadow, font, padding, and height for controls); text, width and position are left out, so labels and layout do not affect it.
+
+## inventory.json
+
+`inventory.next.json` (the draft you curate) has the same shape, without IDs for new entries and with two extra fields per item. `inventory.mjs apply` removes both.
+
+- `draftKey`: the key to use in `curation.json` and in references to other draft items, for example `button-94e4febb`. Items known from an earlier round have their `id` instead.
+- `hints`: what the scan saw, to help you decide.
+  `{ status: "new" | "known" | "changed" | "carried" | "added", thumbnail, sampleText, tags: { button: 3, a: 2 }, classes: { "btn": 5 }, size: { width, height }, inlineStyle: true|false, near: [{ key, differs: ["background", "radius"] }], otherSamples: [{ screen, selector }] }`
+  `inlineStyle` means at least one sample carries a style attribute, so a search for class names will not find every use.
+
+In the draft, `similarTo` on a value is `[{ value, distance }]`; `apply` turns it into IDs.
+
+### curation.json
+
+Your changes to the draft, applied by `inventory.mjs curate`. Every section is optional.
+
+```json
+{
+  "kinds": { "DataTable": { "label": "Tables" } },
+  "drop": ["<key>"],
+  "fold": { "<key of the state>": "<key of the part it belongs to>" },
+  "set": { "<key>": { "kind": "Button", "name": "...", "usageCount": 6, "countNote": "", "files": [], "overlaps": ["<key>"], "suggestion": { "action": "adopt", "reason": "..." } } },
+  "values": { "color": { "#2968ec": { "suggestion": { "action": "merge", "mergeInto": "#2563eb", "reason": "..." } } } },
+  "add": [{ "key": "<a key of your choice>", "kind": "SearchForm", "level": "composite", "name": "...", "capture": { "screen": "orders", "selector": "form.filters" } }]
+}
+```
+
+`set` may change any item field except the key itself. `values` groups are `color`, `type`, `spacing`, `radius` and `shadow`, and each entry is addressed by its value.
+
+```json
+{
+  "version": 1,
+  "round": 1,
+  "coverage": { "screensTotal": 24, "screensCaptured": 21, "missed": [{ "url": "/admin", "reason": "HTTP 403" }] },
+  "screens": [{ "id": "orders", "name": "Orders", "url": "/orders", "screenshot": "screenshots/screens/orders.png" }],
+  "kinds": { "DataTable": { "label": "Tables" } },
+  "tokens": {
+    "color": [
+      { "id": "color-01", "value": "#1a73e8", "usageCount": 31, "renderedCount": 58, "countNote": "",
+        "roles": { "background": 40, "text": 18 }, "similarTo": ["color-04"], "similarity": { "color-04": 1.2 },
+        "suggestion": { "action": "adopt", "reason": "The most used blue." } }
+    ],
+    "type": [{ "id": "type-01", "property": "font-size", "value": "14px", "renderedCount": 93, "sample": "Order #1042" }],
+    "spacing": [], "radius": [], "shadow": []
+  },
+  "items": [
+    {
+      "id": "button-01",
+      "kind": "Button",
+      "level": "component",
+      "name": "Primary button",
+      "styleHash": "a1b2c3d4e5f6",
+      "variantHashes": ["0f9e8d7c6b5a"],
+      "usageCount": 42,
+      "renderedCount": 57,
+      "countNote": "",
+      "files": ["src/styles/buttons.css"],
+      "urls": ["/orders", "/settings"],
+      "capture": { "screen": "orders", "selector": "main > form > button:nth-of-type(1)", "states": ["hover", "focus", "disabled"] },
+      "screenshots": {
+        "element": "screenshots/button-01.png",
+        "context": "screenshots/button-01-context.jpg",
+        "states": { "hover": "screenshots/button-01-hover.png", "focus": "screenshots/button-01-focus.png", "disabled": null }
+      },
+      "stateNotes": { "disabled": "no visible change" },
+      "captureStatus": "ok",
+      "overlaps": ["link-03"],
+      "suggestion": { "action": "adopt", "reason": "Used in the most places." }
+    }
+  ],
+  "ignoredHashes": [],
+  "idCounters": { "button": 7, "color": 31 }
+}
+```
+
+- `kind`: internal class name in English PascalCase. The label shown to the user is `kinds[kind].label`.
+- `level`: `component`, `composite` (a group such as a search form) or `screen`.
+- `usageCount`: places in the code, found by searching; `null` when it cannot be counted (say why in `countNote`). `renderedCount`: elements seen on the captured screens. For values, `renderedCount` is the count that matters and `usageCount` is usually left `null`.
+- `capture`: where to photograph it. `selector` omitted means the whole screen. `nth` picks among several matches. `states` overrides the default set for its kind. `steps` are extra steps for this item only.
+- `screenshots`: filled by `capture.mjs shoot`. `null` with `captureStatus: "missed"` and a `captureNote` when it could not be taken; `captureStatus: "user"` when the picture came from the user.
+- `variantHashes`: looks that are states of this item, folded into it.
+- `suggestion.action`: `adopt`, `adjust`, `redesign`, `merge` or `exception`; `mergeInto` for `merge`.
+- `ignoredHashes`, `idCounters`, `keys`: bookkeeping for later rounds (what was left out, the highest number used per ID prefix, and which draft key became which ID). Leave them.
+
+IDs are `<kind in lowercase with hyphens>-<two digits>` and `color-`, `type-`, `spacing-`, `radius-`, `shadow-` for values. An ID never changes and is never reused.
+
+## decisions.json
+
+```json
+{
+  "version": 1,
+  "revision": 12,
+  "inventoryRound": 1,
+  "direction": "keep",
+  "items": {
+    "color-04": { "action": "merge", "mergeInto": "color-01" },
+    "button-01": { "action": "adopt", "note": "" },
+    "button-02": { "action": "adjust", "note": "Rounder corners", "references": [{ "file": "references/button-02-1.png", "note": "Like this" }] },
+    "dialog-02": { "action": "redesign", "request": "A panel that slides in from the side", "auto": false,
+      "urls": ["https://example.com/reference"], "references": [{ "file": "references/dialog-02-1.png", "note": "I like this spacing" }] },
+    "card-03": { "action": "merge", "mergeInto": "" },
+    "hero-01": { "action": "exception", "note": "Landing page only" }
+  },
+  "captures": [{ "itemId": "table-02", "file": "references/capture-table-02-1.png", "note": "" }],
+  "additions": [{ "name": "Empty state", "request": "Shown when a list has no rows", "references": [] }],
+  "inventoryNotes": [{ "note": "The date picker is missing" }],
+  "needsReview": { "button-05": { "reason": "look-changed", "previous": { "action": "adopt" } } }
+}
+```
+
+- `direction`: `keep`, `renew` or `null` (not chosen).
+- `action`: `adopt`, `adjust`, `redesign`, `merge`, `exception` or `null` (undecided). An entry that is absent is undecided too.
+- `merge` with an empty `mergeInto` means retire.
+- `auto: true` on a redesign means "leave it to the AI".
+- Values (colors and so on) are sorted in the same `items` map by their ID.
+- `captures`: pictures the user supplied for items without one. `inventory.mjs captures` copies them into the inventory.
+- `needsReview`: set by the scripts when an item's look changed after it was decided; the page clears it when the user decides again.
+- `removed`: decisions for items that no longer exist, kept for the record.
+
+## proposals.json
+
+```json
+{
+  "version": 1,
+  "items": {
+    "dialog-02": {
+      "status": "open",
+      "title": "",
+      "rounds": [
+        {
+          "round": 1,
+          "note": "",
+          "options": [
+            { "id": "A", "file": "proposals/dialog-02/r1-a.html", "summary": "Panel from the right", "behaviorChange": true, "affectedScreens": 6 },
+            { "id": "B", "file": "proposals/dialog-02/r1-b.html", "summary": "Smaller centered dialog", "behaviorChange": false, "affectedScreens": 6 }
+          ],
+          "feedback": { "round": 1, "verdict": "revise", "option": "A", "comment": "More room" }
+        }
+      ],
+      "decided": { "round": 2, "option": "A" }
+    }
+  }
+}
+```
+
+- Key: an inventory ID; `direction` for the overall look; `new-<name>` for a part to add; `replace-<screen>` for a before/after check in stage 7.
+- `status`: `open`, `decided` or `reverted`.
+- `title`: shown instead of the inventory name; needed for keys that are not inventory IDs.
+- An option is either a mock-up (`file`) or a pair of pictures (`before`, `after`).
+- `rounds[n].feedback`: your copy of the user's answer to that round, added when you handle it.
+
+## feedback.json
+
+```json
+{
+  "version": 1,
+  "revision": 3,
+  "items": {
+    "dialog-02": {
+      "round": 2,
+      "verdict": "approve",
+      "option": "B",
+      "optionRound": 1,
+      "comment": "",
+      "references": [{ "file": "references/dialog-02-2.png", "note": "This much room" }]
+    }
+  }
+}
+```
+
+- `round`: the round that was on screen when they answered. An entry whose `round` is older than the latest round has been dealt with.
+- `verdict`: `approve` (decide on this), `revise` (rework this one), `reject_all` (none of these), `later`, `revert` (keep the current design).
+- `option`: which one, for `approve` and `revise`. `optionRound` is present only when they went back to an option from an earlier round.
+
+## preferences.md
+
+Plain notes, one per line, each with the date and the user's own words where possible:
+
+```markdown
+- 2026-01-01: No heavy shadows ("the shadow feels heavy" on dialog-02, round 1).
+```
+
+## Files exported by a page
+
+When a page is used without the server, "Export file" downloads `decisions.json` or `feedback.json` in the same shape, except that pictures are carried inside as `"dataUrl": "data:image/png;base64,..."` in place of `"file"`. `import.mjs` writes those pictures to `references/` and stores the normal form.

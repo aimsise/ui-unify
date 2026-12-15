@@ -26,7 +26,7 @@ Build each part in `design/parts.md`:
 
 - in the project's technology and conventions: a component where the project has components, a partial or macro where it has templates, a class with documented markup where it is plain HTML and CSS;
 - with no new framework, library or build step;
-- using tokens only, with no literal colors or sizes;
+- using tokens only, with no literal colors or sizes (in inline SVG too: `currentColor` or a token, not a color written into `fill`);
 - with every state in the spec, including visible focus and disabled;
 - named and placed like the project's existing code.
 
@@ -41,14 +41,18 @@ One page that shows every shared part in every variant and state, using the real
 - Group by part. Show states that need interaction statically where possible (a forced class or attribute), so one screenshot shows them.
 - Include the tokens: color swatches with names, the type scale, spacing, radii, shadows.
 - Text samples in the app's language at realistic lengths; if the app supports a right-to-left language, show one part in it.
+- The catalog and the descriptions in the tokens file are part of the project: write them in the language the project's own pages and code comments use. `DESIGN.md` stays in the user's language.
+- Before you show it, tick off every state line in `design/parts.md` against the page. A count of sections does not catch a missing state.
 
 ## 4. Show it and stop
 
-Add the catalog to `config.json` as a screen, then photograph it:
+Add the catalog to `config.json` as a screen, then photograph it (with the login variables set, as for every `capture.mjs` command):
 
 ```
 node <skill>/scripts/capture.mjs pages --only catalog --tag build
 ```
+
+The picture is always the whole page. For a close look at one part, open the page in the capture browser yourself or enlarge the picture.
 
 Look at the picture yourself first, next to the approved mock-ups and the adopted originals. Fix what is off before asking.
 

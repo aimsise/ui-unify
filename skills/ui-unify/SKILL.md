@@ -72,8 +72,9 @@ These exist because the user is trusting you with their app and with decisions a
 - **Secrets stay out of files and out of chat.** Log in with a test account whose password comes from an environment variable named in `config.json`.
 - **Build on what exists.** Read any design notes, agent instruction files, tokens, shared parts and lint settings first. Extend them; show a diff and get approval before changing them. Bring in no new framework or library.
 - **Leave version control to the user.** Do not start replacing with uncommitted changes in the tree, and commit only when asked. Where there is no version control, keep a copy first with `snapshot.mjs --project-files`.
+- **Stop what you started, and only that.** When you hand over and the user needs only the review pages (they show stored pictures), stop an app you started for capturing, and say that you stopped it and how to start it again. Keep it running while the user is asked to look at the app itself (the catalog in stage 6). Stop it at the end. Leave every process you did not start alone.
 - **One undecided item does not block the rest.** Carry on with what is decided. The exception is anything global (color, type), which is settled first because everything else depends on it.
-- **Name no AI product in anything you write** for this work: files, comments, generated pages. Write "the AI" or "the agent". The result has to stay usable with any agent.
+- **Name no AI product in anything you write** for this work: files, comments, generated pages, commit messages. Write "the AI" or "the agent". The result has to stay usable with any agent. A line that the user's own tooling appends to commits is their setting: leave it, and mention it once so they can decide.
 
 ## Talking with the user
 
@@ -91,8 +92,8 @@ Run them from the project root as `node <this folder>/scripts/<name>.mjs`. Each 
 
 | Script | What it does |
 |---|---|
-| `init.mjs` | Creates the workspace with its ignore file, `config.json` and `state.json` |
-| `status.mjs` | Shows the stage, tallies, contradictions and unanswered proposals; `--set-stage` records progress |
+| `init.mjs` | Creates the workspace: its ignore file, `config.json`, `state.json`, an empty `preferences.md` and the folders |
+| `status.mjs` | Shows the stage, tallies, contradictions, unanswered proposals and the notes of earlier sessions; `--set-stage` records progress, `--note` records anything a later session must know |
 | `capture.mjs install` | Installs the capture tool into the workspace (ask first) |
 | `capture.mjs scan` | Visits every screen, counts values in use, groups look-alike elements, writes `scan.json` |
 | `inventory.mjs draft` | Turns `scan.json` into `inventory.next.json` for you to curate |
@@ -106,14 +107,14 @@ Run them from the project root as `node <this folder>/scripts/<name>.mjs`. Each 
 | `serve.mjs` | Local server: the pages save straight into the workspace |
 | `import.mjs` | Takes in a file exported from a page that was opened without the server |
 | `snapshot.mjs` | Keeps a numbered copy of the current files under `history/` |
-| `capture.mjs pages` | Full-page picture per screen, tagged for before/after comparison |
+| `capture.mjs pages` | Picture of the whole page per screen (after its steps), tagged for before/after comparison |
 | `tokens-to-css.mjs` | Design tokens file to CSS custom properties; `--contrast` checks color pairs |
 
 The scripts are the standard way to get the same result every time. The method and the file formats are what matter: if a script cannot run here, produce the same files another way (see `references/fallbacks.md`).
 
 ## Saving: two ways
 
-- **With the local server (default).** Start `serve.mjs` as a background process and give the user the link it prints (`status.mjs` shows it again). The page saves on its own as they work. Leave the server running while the user is working, across turns; the link changes each time the server starts. Stop it with `serve.mjs --stop` when the stage is over.
+- **With the local server (default).** Start `serve.mjs` as a background process and give the user the link it prints (`status.mjs` shows it again). The link carries an access key that only works on this machine and dies with the server, so it is meant to be given in chat. The page saves on its own as they work. Leave the server running while the user is working, across turns; the link changes each time the server starts. Stop it with `serve.mjs --stop` when the stage is over, and tell the user that the links you gave them no longer work; what is still unsorted can be settled in chat or after a restart.
 - **Without it.** The user opens `review.html` or `proposals.html` by double-click. Their input stays in the browser; at the end they press Export and put the downloaded file in the workspace, and you run `import.mjs`.
 
 Either way the page keeps a draft in the browser, so a reload or a stopped server loses nothing.
@@ -127,7 +128,7 @@ The latest files are overwritten in place. Keep a copy at each milestone:
 | When | Command |
 |---|---|
 | The user says the sorting is done | `snapshot.mjs --label review` |
-| Before you write a new round of proposals | `snapshot.mjs --label proposals` |
+| Before you write a round of proposals, from the second round on | `snapshot.mjs --label proposals` |
 | Before a new inventory round | automatic, inside `inventory.mjs apply` |
 
 Earlier proposal mock-ups are never deleted, so "go back to B from round 1" always works.

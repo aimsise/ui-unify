@@ -23,7 +23,7 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
   .gitignore          contains "*": the folder ignores itself
   config.json         how to reach and capture the app (no secrets)
   state.json          the stage and what comes next
-  discovery.md        your notes from stage 1
+  discovery.md        your notes from stage 1 on: the app, its screens, what was not captured and why, values the scan cannot count
   scan.json           raw result of the last scan
   inventory.next.json the draft of the next inventory round, while you curate it
   curation.json       your changes to the draft
@@ -98,7 +98,7 @@ Keeping these apart is what lets an inventory be retaken without losing a single
 - `capture.blockNonGet`: after login, block every request that is not GET, HEAD or OPTIONS.
 - `auth`: `null` when no login is needed. Login counts as done when the browser leaves `loginUrl`, or when `successSelector` appears.
 - Steps: `{ "fill": sel, "env": NAME }` or `{ "fill": sel, "value": text }`, `{ "select": sel, "value": v }`, `{ "click": sel }`, `{ "hover": sel }`, `{ "press": "Escape" }`, `{ "waitFor": sel }`, `{ "wait": 300 }`, `{ "goto": "/path" }`. Secrets always through `env`.
-- Screen: `steps` run after the page loads; `waitFor` waits for a selector; `scope` limits the scan to one element; `signedOut` uses a browser session that never logged in.
+- Screen: `steps` run after the page loads; `waitFor` waits for a selector; `scope` limits the scan to one element (`capture.mjs pages` ignores it and always pictures the whole page); `signedOut` uses a browser session that never logged in. Every screen starts from a freshly loaded page, also when its address differs from the last one only after a `#`.
 
 ## state.json
 
@@ -118,7 +118,7 @@ Keeping these apart is what lets an inventory be retaken without losing a single
 }
 ```
 
-Change it with `status.mjs --set-stage`, `--next`, `--note`, `--save-mode`, `--confirmed`, or by editing. `parts` is free-form: one line per part saying how far it has got, since parts move through the later stages at different speeds. `confirmed: false` means the work was started from context and the user has not yet said yes.
+Change it with `status.mjs --set-stage`, `--next`, `--note`, `--save-mode`, `--confirmed`, or by editing. `log` is where anything a later session must know goes, one `--note` each: what the user said in chat that is not a decision, what you told them at a hand-over. `parts` is free-form: one line per part saying how far it has got, since parts move through the later stages at different speeds. `confirmed: false` means the work was started from context and the user has not yet said yes.
 
 ## scan.json
 
@@ -129,7 +129,9 @@ Written by `capture.mjs scan`. Read it; do not edit it.
 - `tokens.color[]`: `{ value: "#rrggbb" or "#rrggbbaa", renderedCount, roles: { text, background, border }, screens, sample, similarTo: [{ value, distance }] }`
 - `tokens.type[]`: `{ property: "font-size" | "font-family", value, renderedCount, weights, sample: { text } }`
 - `tokens.spacing[]`, `tokens.radius[]`, `tokens.shadow[]`: `{ value, renderedCount, roles }`
-- `clusters[]`: `{ key, kindGuess, state: "default" | "disabled", styleHash, renderedCount, perScreen, tags, classes, size, style, samples: [{ screen, selector, text, inlineStyle }], thumbnail, near: [{ key, differs: [property] }] }`
+- `clusters[]`: `{ key, kindGuess, state: "default" | "disabled", styleHash, renderedCount, perScreen, tags, classes, size, style, samples: [{ screen, selector, text, inlineStyle, canDisable }], thumbnail, near: [{ key, differs: [property] }] }`
+
+The first sample of a group is the one that gets photographed; where a look is shared by links and form controls, a control (`canDisable`) comes first, so that its disabled look can be shown. `notes` lists what the scan does not count.
 
 `distance` is a perceptual color difference (CIEDE2000): below 2 is hard to tell apart, below 5 is close. `styleHash` is made from the computed look (colors, borders, radius, shadow, font, padding, and height for controls); text, width and position are left out, so labels and layout do not affect it.
 
@@ -140,7 +142,7 @@ Written by `capture.mjs scan`. Read it; do not edit it.
 - `draftKey`: the key to use in `curation.json` and in references to other draft items, for example `button-94e4febb`. Items known from an earlier round have their `id` instead.
 - `hints`: what the scan saw, to help you decide.
   `{ status: "new" | "known" | "changed" | "carried" | "added", thumbnail, sampleText, tags: { button: 3, a: 2 }, classes: { "btn": 5 }, size: { width, height }, inlineStyle: true|false, near: [{ key, differs: ["background", "radius"] }], otherSamples: [{ screen, selector }] }`
-  `inlineStyle` means at least one sample carries a style attribute, so a search for class names will not find every use.
+  `inlineStyle` means at least one sample carries a style attribute with something in it, so a search for class names will not find every use.
 
 In the draft, `similarTo` on a value is `[{ value, distance }]`; `apply` turns it into IDs.
 
@@ -210,9 +212,10 @@ Your changes to the draft, applied by `inventory.mjs curate`. Every section is o
 - `kind`: internal class name in English PascalCase. The label shown to the user is `kinds[kind].label`.
 - `level`: `component`, `composite` (a group such as a search form) or `screen`.
 - `usageCount`: places in the code, found by searching; `null` when it cannot be counted (say why in `countNote`). `renderedCount`: elements seen on the captured screens. For values, `renderedCount` is the count that matters and `usageCount` is usually left `null`.
-- `capture`: where to photograph it. `selector` omitted means the whole screen. `nth` picks among several matches. `states` overrides the default set for its kind. `steps` are extra steps for this item only.
+- `capture`: where to photograph it. `selector` omitted means the whole screen. `nth` picks among several matches, counting from 0. `states` overrides the default set, which goes by what the scan takes the photographed element for, not by the item's `kind`: hover, focus and disabled for a button (a link or a clickable `div` dressed as a button counts as one); hover and focus for a link or a tab; focus and disabled for a text input, select, textarea, checkbox or radio; none for anything else. `steps` are extra steps for this item only.
+- `stateNotes`: why a state has no picture. "no visible change": it looks the same as the default. "cannot take keyboard focus": the element is not reachable by keyboard, so no focus look exists. "not applicable": the element cannot be disabled (the review page leaves this one out). "not captured: ...": the attempt failed.
 - `screenshots`: filled by `capture.mjs shoot`. `null` with `captureStatus: "missed"` and a `captureNote` when it could not be taken; `captureStatus: "user"` when the picture came from the user.
-- `variantHashes`: looks that are states of this item, folded into it.
+- `variantHashes`: looks that are states of this item, folded into it. Their sightings are part of the item's `renderedCount` and `urls`, in this round and in later ones.
 - `suggestion.action`: `adopt`, `adjust`, `redesign`, `merge` or `exception`; `mergeInto` for `merge`.
 - `ignoredHashes`, `idCounters`, `keys`: bookkeeping for later rounds (what was left out, the highest number used per ID prefix, and which draft key became which ID). Leave them.
 
@@ -242,6 +245,7 @@ IDs are `<kind in lowercase with hyphens>-<two digits>` and `color-`, `type-`, `
 }
 ```
 
+- `inventoryRound`: the round of `inventory.json` these decisions are about. The first save takes it from the inventory; `inventory.mjs apply` raises it.
 - `direction`: `keep`, `renew` or `null` (not chosen).
 - `action`: `adopt`, `adjust`, `redesign`, `merge`, `exception` or `null` (undecided). An entry that is absent is undecided too.
 - `merge` with an empty `mergeInto` means retire.

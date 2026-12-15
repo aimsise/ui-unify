@@ -63,8 +63,9 @@ Record the answers in `config.json` so nobody has to ask again. Record variable 
 - Give every screen a short `id` (lowercase, hyphens) and a `name` in the user's language.
 - List every screen you know of, including ones you expect to fail (no permission for the test account). They are reported to the user as "not captured", with the reason, which is better than leaving them out.
 - A state that needs an action is its own screen entry with `steps`. Set `scope` to the selector of what appeared (the dialog, the menu), so the elements behind it are not counted twice.
+- Screens whose addresses differ only after a `#` (a single-page app with hash routes) are separate entries like any others; each one is loaded afresh. If such a screen fills in after loading, give it a `waitFor` selector that appears only when the content is there, or the scan photographs the placeholder.
 - Mark the login page and other public pages `signedOut: true`; a signed-in browser is usually redirected away from them.
-- Steps may open things. They must not submit, save or delete. If a screen can only be reached by changing data, leave it out and list it for the user as "not captured, because ...".
+- Steps may open things. They must not submit, save or delete. If a screen or state can only be reached by changing data (the error shown after a failed sign-in), leave it out of `config.json`, write it into `discovery.md` under a heading "Not captured" with the reason, and name it to the user when you hand over the review page. Such a screen does not appear in the page's own count of captured screens.
 - `capture.blockNonGet: true` blocks every request other than GET after login. Capture itself never submits anything, so this is an extra guard for apps where one stray request could do real harm (payments, mail). Leave it off otherwise: apps that load their data with POST will not render with it on.
 - `app.locale` is the language the app itself is shown in during capture. Keep it the same for every run.
 

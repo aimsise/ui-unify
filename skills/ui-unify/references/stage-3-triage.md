@@ -37,7 +37,9 @@ If they paste a picture into the chat instead of the page, save it under `refere
 3. `node <skill>/scripts/snapshot.mjs --label review`.
 4. `node <skill>/scripts/status.mjs`.
 
-Then read `decisions.json` in full: every note, every request, and **every reference picture** with its note. Open the image files. If you cannot see images, say so and follow `fallbacks.md`.
+Then read `decisions.json` in full: every note, every request, and **every reference picture** with its note. Open the image files (`status.mjs` lists the entries that have any). If you cannot see images, say so and follow `fallbacks.md`.
+
+A taste in a note or a request that reaches beyond its own item ("lighter shadows", "red only for dangerous actions") goes into `preferences.md` now, with the date and the user's words, as in stage 4.
 
 ### Settle contradictions
 
@@ -50,7 +52,11 @@ Then read `decisions.json` in full: every note, every request, and **every refer
 - retired while still in use (what replaces it is asked in stage 5);
 - the overall direction not chosen.
 
-Fix `decisions.json` according to their answers (raise `revision`).
+One kind `status.mjs` cannot see: a request that names a value the user did not keep (a 16px corner when 16px was merged into 8px, a lighter shadow when the heavy one was adopted). Follow the request in the proposals, say plainly that it goes outside the kept values, and settle the value itself in stage 5.
+
+Asking does not have to be a stop of its own. Put the questions into the same message as the next hand-over (the proposals, or the design in stage 5), and carry on with everything the answers cannot change. Wait first only when an answer decides what you would build next: the direction, the merge target of something marked "redesign", or an unexplained "adjust" on a color or a type size that parts depend on.
+
+Fix `decisions.json` according to their answers (raise `revision`). An answer given in chat that is not a decision but that a later session must know ("no test account can reach the admin screen, go on without it") is recorded with `status.mjs --note "..."`; so is what you told the user at a hand-over.
 
 ### Act on the rest
 

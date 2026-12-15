@@ -114,6 +114,18 @@ export function toPosix(p) {
   return p.split(path.sep).join('/');
 }
 
+/** True when going from `current` to `target` would only change the fragment, so the browser keeps the document. */
+export function staysInDocument(current, target, base) {
+  try {
+    const from = new URL(current);
+    const to = new URL(target, base);
+    if (!/^https?:$/.test(from.protocol)) return false;
+    return from.origin === to.origin && from.pathname === to.pathname && from.search === to.search && Boolean(from.hash || to.hash);
+  } catch {
+    return false;
+  }
+}
+
 export function nowIso() {
   return new Date().toISOString();
 }

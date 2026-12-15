@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { similarColors } from './lib/color.mjs';
-import { exists, fail, nowIso, parseArgs, readJson, resolveRoot, shortHash, toPosix, writeJson } from './lib/common.mjs';
+import { exists, fail, nowIso, parseArgs, readJson, resolveRoot, shortHash, staysInDocument, toPosix, writeJson } from './lib/common.mjs';
 import { resetDecisions } from './lib/docs.mjs';
 import { installPageLib } from './lib/page-scan.mjs';
 
@@ -23,6 +23,7 @@ const HELP = `Usage: node capture.mjs <install|scan|shoot|pages> [options]
     --inventory <file>    default: <root>/inventory.json
     --only <ids>          comma-separated item IDs
   pages                   take a full-page picture of screens, saved as screenshots/pages/<screen>-<tag>.png
+                          (after the screen's steps; "scope" narrows the scan only, the picture is always the whole page)
     --only <ids>          comma-separated screen IDs (default: all)
     --tag <word>          for example "before" or "after" (default: "now")
 
@@ -205,6 +206,10 @@ async function openBrowser(config) {
 async function visit(page, screen, config) {
   let response;
   try {
+    // Screens share one page. A change of fragment alone ("#/orders" to "#/settings", or the
+    // same address again) does not load the document anew, so whatever the last screen opened
+    // would still be there. Leaving the document first makes every screen start clean.
+    if (staysInDocument(page.url(), screen.url, config.app.baseUrl)) await page.goto('about:blank');
     response = await page.goto(screen.url, { waitUntil: 'load', timeout: 30000 });
   } catch (err) {
     return { ok: false, reason: `could not open the page: ${firstLine(err.message)}` };
@@ -244,6 +249,7 @@ async function snap(page, locator, pad = 10) {
   if (!box || box.width < 1 || box.height < 1) throw new Error('the element is not visible');
   const vp = page.viewportSize();
   const fits = box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
+  if (!fits && (box.height > vp.height * OVERSIZE || box.width > vp.width * OVERSIZE)) return snapStart(page, locator, pad);
   if (!fits) return locator.screenshot({ ...SHOT, scale: 'device', type: 'png' });
   const x = Math.max(0, box.x - pad);
   const y = Math.max(0, box.y - pad);
@@ -254,6 +260,31 @@ async function snap(page, locator, pad = 10) {
     height: Math.min(vp.height, box.y + box.height + pad) - y,
   };
   return page.screenshot({ ...SHOT, scale: 'device', type: 'png', clip });
+}
+
+/**
+ * A very large element (a table of 300 rows) is pictured from its top-left corner, one
+ * viewport in size: enough to judge its look, and a file the review page can still show.
+ */
+const OVERSIZE = 2; // in viewports
+async function snapStart(page, locator, pad) {
+  const vp = page.viewportSize();
+  // Its start at the start of every scrolling ancestor, then the window back at the top,
+  // so that a header that sticks to the top of the window does not cover it.
+  const rect = await locator.evaluate((el) => {
+    el.scrollIntoView({ block: 'start', inline: 'start', behavior: 'instant' });
+    window.scrollTo(0, 0);
+    const r = el.getBoundingClientRect();
+    return { x: r.x + window.scrollX, y: r.y + window.scrollY, width: r.width, height: r.height };
+  });
+  const x = Math.max(0, rect.x - pad);
+  const y = Math.max(0, rect.y - pad);
+  const clip = { x, y, width: Math.min(rect.width + pad * 2, vp.width), height: Math.min(rect.height + pad * 2, vp.height) };
+  try {
+    return await page.screenshot({ ...SHOT, scale: 'device', type: 'png', fullPage: true, clip });
+  } finally {
+    await center(locator).catch(() => {});
+  }
 }
 
 /** The visible viewport with a marker around the element, to show where it lives. */
@@ -304,6 +335,8 @@ async function withForcedFocus(page, locator, fn) {
   try {
     await locator.evaluate((el) => el.setAttribute('data-uiu-target', ''));
     await locator.focus({ timeout: 2000 }).catch(() => {});
+    // Forcing the state on something the keyboard cannot reach would show a look nobody ever sees.
+    if (!(await locator.evaluate((el) => el.matches(':focus')))) return { note: 'cannot take keyboard focus' };
     try {
       client = await page.context().newCDPSession(page);
       await client.send('DOM.enable');
@@ -336,11 +369,13 @@ async function snapState(page, locator, state) {
   if (state === 'focus') return withForcedFocus(page, locator, () => snap(page, locator));
   if (state === 'disabled') {
     const changed = await locator.evaluate((el) => {
-      if (!('disabled' in el) || el.disabled) return false;
+      if (!('disabled' in el)) return 'cannot';
+      if (el.disabled) return 'already';
       el.disabled = true;
-      return true;
+      return 'yes';
     });
-    if (!changed) return null;
+    if (changed === 'cannot') return { note: 'not applicable' }; // a link or a plain element has no disabled state
+    if (changed !== 'yes') return null;
     try {
       return await snap(page, locator);
     } finally {
@@ -458,10 +493,15 @@ async function scan(config) {
       mergeCount(cluster.classes, found.classes);
       cluster.widths.push(...found.widths);
       cluster.heights.push(...found.heights);
-      for (const sample of found.samples) {
+      // The first sample is the one that gets photographed. One that can be disabled is
+      // preferred, so a later screen may take the lead from a link seen on an earlier one.
+      const promote = !isNew && Boolean(found.samples[0]?.canDisable) && !cluster.samples[0]?.canDisable;
+      if (promote) cluster.samples.unshift({ screen: screen.id, ...found.samples[0] });
+      for (const sample of promote ? found.samples.slice(1) : found.samples) {
         if (cluster.samples.length < 4) cluster.samples.push({ screen: screen.id, ...sample });
       }
-      if (isNew && !args['no-thumbs']) {
+      cluster.samples.length = Math.min(cluster.samples.length, 4);
+      if ((isNew || promote) && !args['no-thumbs']) {
         const locator = page.locator(found.samples[0].selector).first();
         try {
           await center(locator);
@@ -469,7 +509,7 @@ async function scan(config) {
           await fs.writeFile(path.join(root, file), await snap(page, locator));
           cluster.thumbnail = toPosix(file);
         } catch {
-          cluster.thumbnail = null;
+          if (isNew) cluster.thumbnail = null;
         }
       }
     }
@@ -529,7 +569,8 @@ async function scan(config) {
     clusters: clusterList,
     notes: [
       'renderedCount counts elements seen on the visited screens, not places in the code.',
-      'Content inside frames from other documents is not scanned.',
+      'Content inside frames from other documents and inside closed shadow roots is not scanned.',
+      'Values used only on hover or focus, in pseudo-elements (::before, ::backdrop, ...) or in SVG shapes are not counted. Find them in the code when the old values are mapped to the new ones.',
     ],
   };
   await writeJson(path.join(root, 'scan.json'), output);
@@ -618,7 +659,12 @@ async function shoot(config) {
         for (const state of wanted) {
           try {
             const buffer = await snapState(page, locator, state);
-            if (!buffer) continue; // the state does not apply to this element
+            if (!buffer) continue; // nothing to show: the element is in that state already
+            if (!Buffer.isBuffer(buffer)) {
+              states[state] = null;
+              stateNotes[state] = buffer.note;
+              continue;
+            }
             if (buffer.equals(normal)) {
               states[state] = null;
               stateNotes[state] = 'no visible change';

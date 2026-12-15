@@ -356,14 +356,26 @@ export function installPageLib() {
         cluster.widths.push(Math.round(r.width));
         cluster.heights.push(Math.round(r.height));
       }
-      if (cluster.samples.length < 3) {
-        cluster.samples.push({
+      // A sample that can be disabled goes first, so the disabled picture can be taken
+      // even when most of the group are links dressed as buttons.
+      const canDisable = 'disabled' in el;
+      const promote = canDisable && cluster.samples.length > 0 && !cluster.samples[0].canDisable;
+      if (cluster.samples.length < 3 || promote) {
+        const sample = {
           selector: cssPath(el),
           text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 60),
           width: Math.round(r.width),
           height: Math.round(r.height),
-          inlineStyle: el.hasAttribute('style'),
-        });
+          // Taking a screenshot can leave an empty style attribute behind, so its presence alone says nothing.
+          inlineStyle: Boolean((el.getAttribute('style') || '').trim()),
+          canDisable,
+        };
+        if (promote) {
+          cluster.samples.unshift(sample);
+          cluster.samples.length = Math.min(cluster.samples.length, 3);
+        } else {
+          cluster.samples.push(sample);
+        }
       }
     }
 

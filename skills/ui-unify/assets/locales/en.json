@@ -119,6 +119,7 @@
   "shot.missing": "No picture",
   "shot.paste": "Add a picture of how it looks now",
   "state.no visible change": "no visible change",
+  "state.cannot take keyboard focus": "cannot be reached with the keyboard",
   "sample.text": "The quick brown fox 0123456789",
 
   "field.note": "Note (optional)",
@@ -185,7 +186,7 @@
   "verdict.title": "Your answer",
   "verdict.title.closed": "Change your mind",
   "verdict.approve": "Decide on this",
-  "verdict.approve.help": "This proposal becomes the design. It will not be shown again.",
+  "verdict.approve.help": "This proposal becomes the design, and no further proposals are made for this item.",
   "verdict.revise": "Revise this one",
   "verdict.revise.help": "Only this proposal is reworked, following your comment and pictures.",
   "verdict.reject_all": "None of these",

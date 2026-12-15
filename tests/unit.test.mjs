@@ -127,36 +127,47 @@ test('inventory: IDs are stable, decisions carry over, changes are flagged', asy
 test('curation file: drop, fold, set, add, and it still applies next round', async () => {
   const { root, cleanup } = await workspace();
   try {
-    const clusters = [cluster('button-aaa', 'button', 'aaa', '#a', 9), cluster('button-bbb', 'button', 'bbb', '#b', 4), cluster('box-noise', 'box', 'nnn', '#n', 1), { ...cluster('button-disabled-ddd', 'button', 'ddd', '#d', 1), state: 'disabled' }];
-    await writeJson(path.join(root, 'scan.json'), scanOf(clusters, [['#111111', 10], ['#121212', 2]]));
+    // The disabled look lives on another screen than the button it will be folded into.
+    const clusters = [cluster('button-aaa', 'button', 'aaa', '#a', 9), cluster('button-bbb', 'button', 'bbb', '#b', 4), cluster('box-noise', 'box', 'nnn', '#n', 1), { ...cluster('button-disabled-ddd', 'button', 'ddd', '#d', 1), state: 'disabled', perScreen: { other: 1 } }];
+    const scan = scanOf(clusters, [['#111111', 10], ['#121212', 2]]);
+    scan.screens.push({ id: 'other', name: 'Other', url: '/other', status: 'ok', screenshot: 'screenshots/screens/other.png' });
+    await writeJson(path.join(root, 'scan.json'), scan);
     run('inventory.mjs', ['draft', '--root', root]);
+    const folded = async (name = 'inventory.next.json') => (await readJson(path.join(root, name))).items.find((i) => i.draftKey === 'button-aaa' || i.id === 'button-01');
     await writeJson(path.join(root, 'curation.json'), {
       kinds: { Button: { label: 'Buttons' } },
       drop: ['box-noise'],
       fold: { 'button-disabled-ddd': 'button-aaa' },
-      set: { 'button-aaa': { name: 'Primary', usageCount: 6 }, 'button-bbb': { suggestion: { action: 'merge', mergeInto: 'button-aaa', reason: 'same role' }, overlaps: ['form'] } },
+      set: { 'button-aaa': { name: 'Primary', usageCount: 6 }, 'button-disabled-ddd': { usageCount: 2 }, 'button-bbb': { suggestion: { action: 'merge', mergeInto: 'button-aaa', reason: 'same role' }, overlaps: ['form'] } },
       values: { color: { '#121212': { suggestion: { action: 'merge', mergeInto: '#111111', reason: 'near' } } } },
       add: [{ key: 'form', kind: 'SearchForm', level: 'composite', name: 'Search', capture: { screen: 'home', selector: 'form' } }],
     });
-    assert.match(run('inventory.mjs', ['curate', '--root', root]), /added 1, changed 2, folded 1, dropped 1, values changed 1\n {2}parts now: 3/);
-    assert.match(run('inventory.mjs', ['list', '--root', root]), /button-aaa\s+Button\s+new\s+9/);
+    assert.match(run('inventory.mjs', ['curate', '--root', root]), /added 1, changed 3, folded 1, dropped 1, values changed 1\n {2}parts now: 3/);
+    assert.match(run('inventory.mjs', ['list', '--root', root]), /button-aaa\s+Button\s+new\s+10/, 'the folded group still counts: 9 + 1');
+    assert.deepEqual((await folded()).urls, ['/', '/other'], 'and so do the places it was seen');
+    assert.equal((await folded()).usageCount, 6, 'a count from a code search is set by hand and not added up by a fold');
     assert.match(run('inventory.mjs', ['list', '--root', root, '--values']), /#121212\s+2\s+merge -> #111111/);
     await writeJson(path.join(root, 'curation.json'), { ...(await readJson(path.join(root, 'curation.json'))), drop: ['box-noise', 'no-such-key'] });
     const again = tryRun('inventory.mjs', ['curate', '--root', root]);
     assert.equal(again.status, 2);
     assert.match(again.stdout, /Not found[\s\S]*drop: no-such-key/);
     assert.ok(!/box-noise|button-disabled-ddd/.test(again.stdout.split('Not found')[1]), 'what an earlier run handled is not reported again');
+    assert.equal((await folded()).renderedCount, 10, 'running the same file again adds nothing twice');
+    assert.equal((await folded()).usageCount, 6, 'and gives the same code count as the first run');
     await writeJson(path.join(root, 'curation.json'), { ...(await readJson(path.join(root, 'curation.json'))), drop: ['box-noise'] });
     run('inventory.mjs', ['apply', '--root', root]);
     let inv = await readJson(path.join(root, 'inventory.json'));
     assert.deepEqual(inv.items.map((i) => i.id).sort(), ['button-01', 'button-02', 'search-form-01']);
     assert.deepEqual(inv.items.find((i) => i.id === 'button-01').variantHashes, ['ddd']);
+    assert.equal(inv.items.find((i) => i.id === 'button-01').renderedCount, 10);
     assert.deepEqual(inv.items.find((i) => i.id === 'button-02').overlaps, ['search-form-01']);
     assert.equal(inv.keys['button-aaa'], 'button-01');
     assert.ok(!('curated' in inv));
 
     // Next round: the same file, the same keys.
     run('inventory.mjs', ['draft', '--root', root]);
+    assert.equal((await folded()).renderedCount, 10, 'a new scan counts the folded look for its part again');
+    assert.deepEqual((await folded()).urls, ['/', '/other']);
     const second = tryRun('inventory.mjs', ['curate', '--root', root]);
     assert.equal(second.status, 0, second.stdout);
     assert.ok(!second.stdout.includes('Not found'));
@@ -164,6 +175,7 @@ test('curation file: drop, fold, set, add, and it still applies next round', asy
     inv = await readJson(path.join(root, 'inventory.json'));
     assert.deepEqual(inv.items.map((i) => i.id).sort(), ['button-01', 'button-02', 'search-form-01']);
     assert.equal(inv.items.find((i) => i.id === 'button-02').suggestion.mergeInto, 'button-01');
+    assert.equal(inv.items.find((i) => i.id === 'button-01').renderedCount, 10);
   } finally {
     await cleanup();
   }
@@ -180,7 +192,7 @@ test('status reports contradictions', async () => {
     await writeJson(path.join(root, 'decisions.json'), {
       version: 1, revision: 1, direction: null,
       items: {
-        'button-01': { action: 'exception' },
+        'button-01': { action: 'exception', references: [{ file: 'references/button-01-1.png', note: 'like this' }] },
         'button-02': { action: 'merge', mergeInto: 'button-01' },
         'button-03': { action: 'merge', mergeInto: 'button-04' },
         'button-04': { action: 'merge', mergeInto: 'button-03' },
@@ -188,17 +200,41 @@ test('status reports contradictions', async () => {
         'color-01': { action: 'adjust' },
         'ghost-01': { action: 'adopt' },
       },
+      additions: [{ name: 'Empty state', request: 'x', references: [{ file: 'references/new-1.png', note: '' }, { file: 'references/new-2.png', note: '' }] }],
     });
+    await writeJson(path.join(root, 'feedback.json'), { version: 1, revision: 1, items: { 'button-01': { round: 1, verdict: 'maybe' } } });
     const text = run('status.mjs', ['--root', root]);
+    assert.match(text, /button-01: unknown answer "maybe" to the proposals/);
+    assert.match(text, /pictures attached to requests \(open each one\): button-01 \(1\), part to add "Empty state" \(2\)/);
     assert.match(text, /button-02: merges into button-01, which is an exception/);
     assert.match(text, /button-03: merge targets form a loop/);
     assert.match(text, /button-05: merges into color-01, which is a different kind of thing/);
     assert.match(text, /ghost-01: decided, but not in the inventory/);
     assert.match(text, /color-01: "adjust" without saying what to change/);
     assert.match(text, /direction \(keep \/ renew\) is not chosen/);
+    assert.ok(!/still undecided/.test(text), 'nothing is left undecided here');
     const json = JSON.parse(run('status.mjs', ['--root', root, '--json']));
     assert.equal(json.decisions.tally.merge, 4);
+
+    // An answer the skill does not know is a problem, not a decision; what is left open is named.
+    const doc = await readJson(path.join(root, 'decisions.json'));
+    doc.items['button-02'] = { action: 'explode' };
+    delete doc.items['button-05'];
+    await writeJson(path.join(root, 'decisions.json'), doc);
+    const odd = run('status.mjs', ['--root', root]);
+    assert.match(odd, /button-02: unknown answer "explode"/);
+    assert.match(odd, /still undecided: button-02, button-05/);
+    const oddJson = JSON.parse(run('status.mjs', ['--root', root, '--json']));
+    assert.deepEqual(Object.keys(oddJson.decisions.tally).sort(), ['adjust', 'adopt', 'exception', 'merge', 'redesign', 'undecided']);
+    assert.equal(oddJson.decisions.tally.undecided, 2);
+    assert.deepEqual(oddJson.decisions.undecided, ['button-02', 'button-05']);
+    assert.ok(!/Notes from earlier sessions/.test(odd));
+    run('status.mjs', ['--root', root, '--note', 'No test account can reach the admin screen; the user said to go on without it.']);
     run('status.mjs', ['--root', root, '--set-stage', '5', '--next', 'Propose tokens.']);
+    const resumed = run('status.mjs', ['--root', root]);
+    assert.match(resumed, /Notes from earlier sessions:\n {2}- \d{4}-\d\d-\d\d \(stage 1\): No test account can reach the admin screen/);
+    assert.ok(!/Stage 5: design\.\n/.test(resumed.split('Notes from earlier sessions')[1]), 'the line a stage change writes by itself is not repeated');
+    assert.equal(JSON.parse(run('status.mjs', ['--root', root, '--json'])).notes.length, 1);
     const state = await readJson(path.join(root, 'state.json'));
     assert.equal(state.stageName, 'design');
     assert.equal(state.next, 'Propose tokens.');
@@ -215,17 +251,21 @@ test('import takes pictures out of an exported file', async () => {
     const exported = path.join(root, 'decisions (2).json');
     await writeJson(exported, {
       version: 1, revision: 3, direction: 'renew',
-      items: { 'dialog-02': { action: 'redesign', request: 'x', references: [{ dataUrl: `data:image/png;base64,${png}`, note: 'spacing' }, { dataUrl: 'data:text/html;base64,PHNjcmlwdD4=', note: 'not a picture' }] } },
+      items: {
+        'dialog-02': { action: 'redesign', request: 'x', references: [{ dataUrl: `data:image/png;base64,${png}`, note: 'spacing' }, { dataUrl: 'data:text/html;base64,PHNjcmlwdD4=', note: 'not a picture' }] },
+        'dialog-03': { action: 'explode' },
+      },
       captures: [{ itemId: 'table-01', dataUrl: `data:image/png;base64,${png}`, note: '' }],
     });
     const out = run('import.mjs', ['--root', root]);
     assert.match(out, /pictures written to references\/: 2/);
     assert.match(out, /left out: 1/);
+    assert.match(out, /answers this skill does not know[^\n]*dialog-03: "explode"/);
     const doc = await readJson(path.join(root, 'decisions.json'));
     assert.equal(doc.revision, 8, 'the revision ends above both copies');
     assert.equal(doc.direction, 'renew');
     assert.deepEqual(doc.items['dialog-02'].references[0], { note: 'spacing', file: 'references/dialog-02-1.png' });
-    assert.ok(!('dataUrl' in doc.items['dialog-02'].references[1]) && !('file' in doc.items['dialog-02'].references[1]));
+    assert.equal(doc.items['dialog-02'].references.length, 1, 'what was not a picture leaves no empty entry behind');
     assert.equal(doc.captures[0].file, 'references/capture-table-01-1.png');
     assert.equal((await fs.readFile(path.join(root, 'references', 'dialog-02-1.png'))).length, 40);
     await assert.rejects(fs.stat(exported), 'the exported copy is removed');
@@ -287,10 +327,60 @@ test('tokens become CSS custom properties', async () => {
     assert.match(contrast.stdout, /color\.text on #ffffff: 21:1 {2}passes for text/);
     assert.match(contrast.stdout, /#999999 on #ffffff: 2\.84:1 {2}fails/);
     assert.equal(contrast.status, 2);
+    const unknown = tryRun('tokens-to-css.mjs', [file, '--contrast', 'color.txt:#ffffff,color.overlay:#ffffff']);
+    assert.match(unknown.stdout, /color\.txt on #ffffff: cannot compare \(there is no token named color\.txt\)/, 'a mistyped name is told apart from a color that cannot be measured');
+    assert.match(unknown.stdout, /color\.overlay on #ffffff: cannot compare \(color\.overlay is not an opaque sRGB color\)/);
+    assert.equal(unknown.status, 2);
     await writeJson(file, { color: { a: { $type: 'color', $value: '{color.missing}' } } });
     assert.match(tryRun('tokens-to-css.mjs', [file]).stderr, /unknown reference \{color\.missing\}/);
+
+    // A token under a token would vanish from the CSS without a word.
+    await writeJson(file, { color: { $type: 'color', text: { $value: '#111111', muted: { $value: '#666666' } } } });
+    for (const extra of [[], ['--contrast', 'color.text:#ffffff']]) {
+      const nested = tryRun('tokens-to-css.mjs', [file, ...extra]);
+      assert.equal(nested.status, 1);
+      assert.match(nested.stderr, /color\.text: a token cannot hold other tokens \(muted\)[\s\S]*\$root/);
+      assert.equal(nested.stdout, '', 'nothing is written');
+    }
+    // References that go round in a circle, directly or through a part of a value.
+    await writeJson(file, { a: { $type: 'color', $value: '{b}' }, b: { $type: 'color', $value: '{c}' }, c: { $type: 'color', $value: '{a}' }, ok: { $type: 'color', $value: '#000000' } });
+    const loop = tryRun('tokens-to-css.mjs', [file]);
+    assert.equal(loop.status, 1);
+    assert.match(loop.stderr, /a -> b -> c -> a: these references form a loop/);
+    assert.equal(loop.stderr.match(/form a loop/g).length, 1, 'one loop is reported once');
+    await writeJson(file, { shade: { $type: 'shadow', $value: { color: '{ink}', offsetX: '0px', offsetY: '0px' } }, ink: { $type: 'color', $value: { $ref: '#/shade/$value/color' } } });
+    assert.match(tryRun('tokens-to-css.mjs', [file]).stderr, /these references form a loop/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a change of fragment alone is recognized as staying in the document', async () => {
+  const { staysInDocument } = await import(path.join(scripts, 'lib', 'common.mjs'));
+  const base = 'http://127.0.0.1:3000';
+  assert.equal(staysInDocument(`${base}/#/items`, '/#/settings', base), true, 'a hash-routed app: another route');
+  assert.equal(staysInDocument(`${base}/#/items`, '/#/items', base), true, 'the same route again');
+  assert.equal(staysInDocument(`${base}/orders`, '/orders#totals', base), true);
+  assert.equal(staysInDocument(`${base}/orders#totals`, '/orders', base), true);
+  assert.equal(staysInDocument(`${base}/orders`, '/orders', base), false, 'without a fragment the browser loads the page again by itself');
+  assert.equal(staysInDocument(`${base}/orders`, '/customers#top', base), false);
+  assert.equal(staysInDocument(`${base}/orders?page=1#a`, '/orders?page=2#a', base), false);
+  assert.equal(staysInDocument('about:blank', '/#/items', base), false);
+  assert.equal(staysInDocument('http://other.example/#/items', '/#/items', base), false);
+});
+
+test('decisions nobody has saved yet start at the round of the inventory', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    const { readDoc } = await import(path.join(scripts, 'lib', 'docs.mjs'));
+    assert.equal((await readDoc(root, 'decisions')).inventoryRound, 0, 'no inventory yet');
+    await writeJson(path.join(root, 'inventory.json'), { version: 1, round: 3, tokens: {}, items: [] });
+    assert.equal((await readDoc(root, 'decisions')).inventoryRound, 3);
+    assert.deepEqual(await readDoc(root, 'feedback'), { version: 1, revision: 0, items: {} });
+    await fs.writeFile(path.join(root, 'decisions.json'), '{ not json');
+    await assert.rejects(readDoc(root, 'decisions'), /not valid JSON/, 'a damaged file is an error, not an empty document');
+  } finally {
+    await cleanup();
   }
 });
 

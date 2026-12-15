@@ -585,14 +585,20 @@
     };
 
     const addFiles = async (files) => {
+      let refused = false;
       for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
+        // Something that is not a picture (a document dropped by mistake) is refused out loud.
+        if (!file.type.startsWith('image/')) {
+          refused = true;
+          continue;
+        }
         try {
           add(await sync.addImage(file, item));
         } catch {
-          toast(t('attach.failed'));
+          refused = true;
         }
       }
+      if (refused) toast(t('attach.failed'));
       render();
     };
     input.addEventListener('change', () => {

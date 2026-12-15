@@ -4,7 +4,7 @@
 // references/ and the document is stored in its normal form.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { exists, fail, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
+import { ACTIONS, VERDICTS, exists, fail, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
 import { DOCS } from './lib/docs.mjs';
 
 const HELP = `Usage: node import.mjs [--file <exported.json>] [--doc decisions|feedback] [--root <dir>]
@@ -30,11 +30,11 @@ function imageType(buffer) {
   return null;
 }
 
-function embedded(node, hint, out) {
-  if (Array.isArray(node)) node.forEach((child) => embedded(child, hint, out));
+function embedded(node, hint, out, list = null) {
+  if (Array.isArray(node)) node.forEach((child) => embedded(child, hint, out, node));
   else if (node && typeof node === 'object') {
     const here = node.itemId ? `capture-${node.itemId}` : hint;
-    if (typeof node.dataUrl === 'string') out.push({ ref: node, item: here });
+    if (typeof node.dataUrl === 'string') out.push({ ref: node, item: here, list });
     for (const [key, value] of Object.entries(node)) {
       if (value && typeof value === 'object') embedded(value, key === 'references' || key === 'captures' ? here : key, out);
     }
@@ -59,13 +59,15 @@ async function takeIn(source, forced) {
   await fs.mkdir(refsDir, { recursive: true });
   let pictures = 0;
   const skipped = [];
-  for (const { ref, item } of embedded(doc, 'note', [])) {
+  for (const { ref, item, list } of embedded(doc, 'note', [])) {
     const match = /^data:([\w/+.-]+);base64,(.*)$/s.exec(ref.dataUrl);
     const buffer = match ? Buffer.from(match[2], 'base64') : null;
     const ext = buffer ? imageType(buffer) : null;
     if (!ext || buffer.length > MAX_IMAGE_BYTES) {
       skipped.push(item);
       delete ref.dataUrl;
+      // An entry in a list of pictures with no picture left is of no use to anyone.
+      if (list && !ref.file) list.splice(list.indexOf(ref), 1);
       continue;
     }
     const safe = String(item).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60) || 'note';
@@ -84,14 +86,19 @@ async function takeIn(source, forced) {
   if (source !== target && path.dirname(source) === root) await fs.rm(source);
 
   const tally = {};
-  for (const entry of Object.values(doc.items)) {
+  const unknown = [];
+  const allowed = name === 'decisions' ? ACTIONS : VERDICTS;
+  for (const [id, entry] of Object.entries(doc.items)) {
     const key = entry?.action ?? entry?.verdict ?? 'undecided';
     tally[key] = (tally[key] || 0) + 1;
+    if (key !== 'undecided' && !allowed.includes(key)) unknown.push(`${id}: "${String(key).slice(0, 40)}"`);
   }
   process.stdout.write(
     `Imported ${name} from ${source}\n  pictures written to references/: ${pictures}` +
       (skipped.length ? `\n  not pictures, left out: ${skipped.length} (${[...new Set(skipped)].join(', ')})` : '') +
-      `\n  entries: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}\n  saved as ${target} (revision ${doc.revision})\n`,
+      `\n  entries: ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}` +
+      (unknown.length ? `\n  answers this skill does not know (ask the user what was meant; status.mjs lists them too): ${unknown.join(', ')}` : '') +
+      `\n  saved as ${target} (revision ${doc.revision})\n`,
   );
 }
 

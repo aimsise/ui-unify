@@ -119,6 +119,7 @@
   "shot.missing": "未撮影",
   "shot.paste": "今の見た目の画像を追加",
   "state.no visible change": "見た目の変化なし",
+  "state.cannot take keyboard focus": "キーボードで到達できません",
   "sample.text": "永遠の未来へ あいう ABC 0123456789",
 
   "field.note": "メモ(任意)",
@@ -185,7 +186,7 @@
   "verdict.title": "回答",
   "verdict.title.closed": "考え直す",
   "verdict.approve": "これで決定",
-  "verdict.approve.help": "この案で確定します。以後は表示しません。",
+  "verdict.approve.help": "この案でデザインを確定します。この項目の案出しはここで終わります。",
   "verdict.revise": "この案を直す",
   "verdict.revise.help": "コメントや画像をもとに、この案だけを直します。",
   "verdict.reject_all": "全部違う",

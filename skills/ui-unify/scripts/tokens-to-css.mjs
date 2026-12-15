@@ -4,7 +4,7 @@
 // A reference to another token becomes var(--that-token), so the relation survives in the CSS.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { contrastRatio } from './lib/color.mjs';
+import { contrastRatio, parseHex } from './lib/color.mjs';
 import { fail, parseArgs, readJson } from './lib/common.mjs';
 
 const HELP = `Usage: node tokens-to-css.mjs <design.tokens.json> [--out <file.css>] [--selector <css>] [--prefix <text>]
@@ -42,6 +42,15 @@ const tokens = new Map(); // "a.b.c" -> { path, type, node }
   const type = node.$type || inheritedType;
   if (isToken(node)) {
     tokens.set(trail.join('.'), { path: trail, type, node });
+    // Anything nested under a token would be lost without a word, so it is an error.
+    const inner = Object.keys(node).filter((key) => !key.startsWith('$') && node[key] && typeof node[key] === 'object');
+    if (inner.length) {
+      problems.push(
+        `${trail.join('.')}: a token cannot hold other tokens (${inner.join(', ')}). ` +
+          `Make "${trail.join('.')}" a group and move its own value into a token named "$root" inside it; ` +
+          `"{${trail.join('.')}}" and the CSS name stay the same.`,
+      );
+    }
     return;
   }
   for (const [key, child] of Object.entries(node)) {
@@ -76,6 +85,44 @@ function resolvePointer(pointer) {
   for (const key of parts.slice(cut + 1)) value = value?.[key];
   return { value };
 }
+
+// ---- references that never end -----------------------------------------------------------
+const keyOf = (dotted) => (tokens.has(dotted) ? dotted : tokens.has(`${dotted}.$root`) ? `${dotted}.$root` : null);
+function referencesOf(token) {
+  const out = [];
+  (function visit(value) {
+    const alias = aliasOf(value);
+    const pointer = alias ? null : pointerOf(value);
+    if (alias) out.push(keyOf(alias));
+    else if (pointer) {
+      const parts = pointer.replace(/^#\/?/, '').split('/').filter(Boolean);
+      const cut = parts.indexOf('$value');
+      out.push(keyOf((cut === -1 ? parts : parts.slice(0, cut)).join('.')));
+    } else if (Array.isArray(value)) value.forEach(visit);
+    else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+  })('$ref' in token.node && !('$value' in token.node) ? { $ref: token.node.$ref } : token.node.$value);
+  return out.filter(Boolean);
+}
+{
+  const state = new Map(); // key -> 'open' while its references are being followed, 'done' after
+  const reported = new Set();
+  const follow = (key, trail) => {
+    if (state.get(key) === 'done') return;
+    if (state.get(key) === 'open') {
+      const loop = trail.slice(trail.indexOf(key));
+      const id = [...loop].sort().join('|');
+      if (!reported.has(id)) problems.push(`${[...loop, key].join(' -> ')}: these references form a loop`);
+      reported.add(id);
+      return;
+    }
+    state.set(key, 'open');
+    for (const next of referencesOf(tokens.get(key))) follow(next, [...trail, key]);
+    state.set(key, 'done');
+  };
+  for (const key of tokens.keys()) follow(key, []);
+}
+// Both mistakes would give CSS that looks fine and does not work, so nothing is written or compared.
+if (problems.length) fail(`The tokens file has problems:\n  ${problems.join('\n  ')}`);
 
 // ---- values to CSS -------------------------------------------------------------------
 const num = (n) => String(Math.round(n * 10000) / 10000);
@@ -250,13 +297,24 @@ function hexOf(dotted, seen = new Set()) {
   return null;
 }
 
+/** A token name, or a hex color written out, as something to measure; or why it cannot be measured. */
+function measurable(name) {
+  const token = lookup(name);
+  const value = token ? hexOf(name) : name;
+  const parsed = value ? parseHex(value) : null;
+  if (parsed && parsed.a === 1) return { value };
+  if (token) return { why: `${name} is not an opaque sRGB color` };
+  return { why: parseHex(name) ? `${name} is not opaque` : `there is no token named ${name}` };
+}
+
 if (typeof args.contrast === 'string') {
   let failed = 0;
   for (const pair of args.contrast.split(',')) {
     const [fg, bg] = pair.split(':').map((s) => s.trim());
-    const ratio = contrastRatio(hexOf(fg) || fg, hexOf(bg) || bg);
+    const sides = [measurable(fg), measurable(bg ?? '')];
+    const ratio = sides.every((side) => side.value) ? contrastRatio(sides[0].value, sides[1].value) : null;
     if (ratio === null) {
-      process.stdout.write(`${fg} on ${bg}: cannot compare (both must be opaque sRGB colors)\n`);
+      process.stdout.write(`${fg} on ${bg}: cannot compare (${sides.filter((side) => side.why).map((side) => side.why).join('; ') || 'both must be opaque sRGB colors'})\n`);
       failed++;
       continue;
     }

@@ -151,6 +151,10 @@ try {
   check('near-duplicate blues are grouped', blues && blues.similarTo.some((s) => s.value === '#2463eb' || s.value === '#2968ec'));
   check('odd font sizes are counted', ['13px', '15px', '17px'].every((v) => scan.tokens.type.some((t) => t.property === 'font-size' && t.value === v)));
   check('every group has a thumbnail', scan.clusters.every((c) => c.thumbnail));
+  // Taking a screenshot leaves an empty style attribute on form fields; that must not count.
+  const inline = (kind) => scan.clusters.filter((c) => c.kindGuess === kind).flatMap((c) => c.samples).filter((s) => s.inlineStyle).length;
+  check('a style attribute is reported only where the markup has one', inline('input') === 0 && inline('checkbox') === 0 && inline('select') > 0, `input ${inline('input')}, checkbox ${inline('checkbox')}, select ${inline('select')}`);
+  check('a look shared by links and buttons is sampled from a button', cluster('btn-primary').some((c) => c.tags.a && c.tags.button) && cluster('btn-primary').every((c) => !c.tags.button || c.samples[0].canDisable));
 
   run('inventory.mjs', ['draft', '--root', root]);
   const draft = await readJson(path.join(root, 'inventory.next.json'));
@@ -191,6 +195,12 @@ try {
   const curated = await readJson(path.join(root, 'inventory.next.json'));
   check('a folded state lives on in its part', curated.items.find((i) => i.draftKey === primary.draftKey).variantHashes.includes(disabledPrimary.styleHash) && !curated.items.some((i) => i.draftKey === disabledPrimary.draftKey));
   check('addresses are not repeated for screens that share one', draft.items.every((i) => new Set(i.urls).size === i.urls.length));
+  const foldedPrimary = curated.items.find((i) => i.draftKey === primary.draftKey);
+  check(
+    'what was folded still counts for its part, once',
+    foldedPrimary.renderedCount === primary.renderedCount + disabledPrimary.renderedCount && disabledPrimary.urls.every((u) => foldedPrimary.urls.includes(u)),
+    `${primary.renderedCount} + ${disabledPrimary.renderedCount} -> ${foldedPrimary.renderedCount}`,
+  );
   run('inventory.mjs', ['apply', '--root', root]);
   run('capture.mjs', ['shoot', '--root', root], { env });
   let inventory = await readJson(path.join(root, 'inventory.json'));
@@ -206,6 +216,26 @@ try {
   check('an item that cannot be found is marked, not dropped', missing.captureStatus === 'missed' && missing.screenshots === null);
   check('a whole screen can be an item', inventory.items.find((i) => i.kind === 'Screen').screenshots.element.endsWith('.png'));
   check('at least 100 entries for the page to handle', inventory.items.length + Object.values(inventory.tokens).flat().length >= 100);
+  check('a part seen as both link and button gets its disabled picture', Boolean(shot.states.disabled));
+  const divButton = inventory.items.find((i) => i.styleHash === cluster('btn-div')[0].styleHash);
+  check('a clickable element the keyboard cannot reach gets a note instead of a forced focus picture', divButton.screenshots.states.focus === null && divButton.stateNotes?.focus === 'cannot take keyboard focus', JSON.stringify(divButton.stateNotes));
+
+  // Two things the sample screens do not have by themselves, tried with a throwaway configuration:
+  // an element far taller than the window, and screens whose addresses differ only after "#".
+  const ordersTable = scan.clusters.find((c) => c.kindGuess === 'table' && c.perScreen.orders);
+  const lowWindow = Math.floor(ordersTable.size.height / 3);
+  const hashScreen = (id) => ({ id, name: id, url: '/orders#list', steps: [{ click: '.rowDel' }] });
+  await fs.writeFile(path.join(root, 'config.json'), JSON.stringify({ ...config, capture: { ...config.capture, viewport: { width: 1280, height: lowWindow } }, screens: [...config.screens, hashScreen('hash-one'), hashScreen('hash-two')] }, null, 2));
+  await fs.writeFile(path.join(root, 'tall.json'), JSON.stringify({ items: [{ id: 'tall-probe', capture: { screen: 'orders', selector: ordersTable.samples.find((sample) => sample.screen === 'orders').selector } }] }));
+  run('capture.mjs', ['shoot', '--root', root, '--inventory', path.join(root, 'tall.json')], { env });
+  const tall = pngSize(await fs.readFile(path.join(root, 'screenshots', 'tall-probe.png')));
+  const scale = config.capture.deviceScaleFactor ?? 2;
+  check('a very tall element is pictured from its top, one window high', tall.height > 0 && tall.height <= lowWindow * scale, `${tall.height} px for a window of ${lowWindow * scale} px`);
+  const hashOut = run('capture.mjs', ['pages', '--root', root, '--only', 'hash-one,hash-two', '--tag', 'probe'], { env });
+  check('screens whose addresses differ only after "#" each start from a fresh page', (hashOut.match(/^ {2}ok /gm) || []).length === 2 && !/missed/.test(hashOut), hashOut);
+  await fs.writeFile(path.join(root, 'config.json'), JSON.stringify(config, null, 2));
+  await fs.rm(path.join(root, 'tall.json'));
+  for (const name of ['tall-probe.png', 'tall-probe-context.jpg', 'pages/hash-one-probe.png', 'pages/hash-two-probe.png']) await fs.rm(path.join(root, 'screenshots', name), { force: true });
 
   section('Review page with the local server');
   const reviewPort = await freePort();
@@ -277,6 +307,7 @@ try {
   const pasted = await fs.readFile(path.join(root, reference.file));
   check('a very large picture is scaled down', pngSize(pasted).width === 2000 && pngSize(pasted).height === 800);
   check('direction, decision and request are on disk', doc.direction === 'keep' && doc.items[primaryId].action === 'adopt' && doc.items[redesignId].request === 'A calmer button with more room.');
+  check('the first save records which inventory round the decisions are about', doc.inventoryRound === 1, String(doc.inventoryRound));
   check('the inventory file is not touched by choosing', (await readJson(path.join(root, 'inventory.json'))).generatedAt === inventory.generatedAt);
 
   // Merge target problems.
@@ -288,11 +319,10 @@ try {
   check('a valid merge target shows no problem', await card(mergeId).locator('.problem').isHidden());
   await card(targetId).focus();
   await page.keyboard.press('5');
-  await card(mergeId).locator('.card-form input.field').fill('');
-  await card(mergeId).locator('.card-form input.field').fill(targetId);
-  check('merging into an exception is flagged', /Choose a target that stays/.test(await card(mergeId).locator('.problem').innerText()));
+  check('merging into an exception is flagged at once on the card that points there', await card(mergeId).locator('.problem').isVisible() && /Choose a target that stays/.test(await card(mergeId).locator('.problem').innerText()));
   await card(targetId).focus();
   await page.keyboard.press('0');
+  check('and the warning goes when the target is free again', await card(mergeId).locator('.problem').isHidden());
 
   // Bulk approve and undo.
   const colorGroup = page.locator('#g-token-color');
@@ -314,6 +344,11 @@ try {
   check('an uncaptured item shows why and offers to take a picture', /No picture/.test(await card(missing.id).innerText()));
   await card(missing.id).locator('input[type=file]').setInputFiles({ name: 'by-hand.png', mimeType: 'image/png', buffer: await fs.readFile(path.join(root, shot.element)) });
   await card(missing.id).locator('.attach-item').waitFor();
+  await card(redesignId).locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a picture') });
+  check(
+    'a file that is not a picture is refused with a message',
+    Boolean(await until(async () => /could not be added/.test((await page.locator('.toast').allInnerTexts()).join(' ')), 4000)) && (await card(redesignId).locator('.attach-item').count()) === 1,
+  );
 
   await saved();
   await page.reload();
@@ -626,6 +661,7 @@ try {
   check('IDs stay the same from round to round', inventory2.round === 2 && inventory2.items.find((i) => i.id === primaryId)?.name === 'Primary button' && inventory2.items.find((i) => i.id === redesignId)?.name === 'Primary button (legacy)');
   check('curation carries over (kinds, names, suggestions)', inventory2.items.filter((i) => i.kind === 'Card').length >= 1 && inventory2.items.find((i) => i.id === legacyId).suggestion?.mergeInto === primaryId);
   check('decisions carry over', after2.items[primaryId].action === 'adopt' && after2.items[redesignId].action === 'redesign' && after2.inventoryRound === 2);
+  check('a folded look is counted for its part again after a new scan', inventory2.items.find((i) => i.id === primaryId).renderedCount === primary.renderedCount + disabledPrimary.renderedCount, String(inventory2.items.find((i) => i.id === primaryId).renderedCount));
   check('only the item whose look changed goes back to undecided', after2.items[exportId].action === null && after2.needsReview[exportId]?.previous.action === 'exception' && Object.keys(after2.needsReview).length === 1, applyOut);
   const usedNumbers = inventory2.items.map((i) => i.id);
   check('no ID is used twice', new Set(usedNumbers).size === usedNumbers.length);

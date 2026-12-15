@@ -88,6 +88,10 @@
     return null;
   }
 
+  // A change to one card can make another card's merge target wrong (or right again),
+  // so every visible warning is checked again whenever anything changes.
+  const mergeWarnings = new Map(); // id -> the function that shows or hides the warning on its card
+
   // ---- pictures and samples ---------------------------------------------------------
   function slidesFor(entry) {
     const shots = entry.screenshots;
@@ -357,6 +361,7 @@
           problem,
           noteField('note', 'field.note', null, 1),
         );
+        mergeWarnings.set(id, showProblem);
         showProblem();
       }
     }
@@ -646,6 +651,7 @@
       meter(ACTIONS.map((a) => ({ tone: a, count: counts[a], label: t(`action.${a}`) })), entries.size),
     );
     summary.text.textContent = t('progress', { done: decided, total: entries.size }) + (problems ? ` ${t('problems', { n: problems })}` : '');
+    for (const show of mergeWarnings.values()) show();
     for (const group of groups) {
       groupNodes.get(group.key).refresh();
       const done = group.ids.filter((id) => decisionOf(id).action).length;

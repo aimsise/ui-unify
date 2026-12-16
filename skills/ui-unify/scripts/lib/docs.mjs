@@ -7,9 +7,21 @@ export const DOCS = {
   feedback: { file: 'feedback.json', empty: emptyFeedback },
 };
 
+/** A document nobody has written yet. Decisions start at the round of the inventory they are about. */
+export async function emptyDoc(root, name) {
+  if (name !== 'decisions') return DOCS[name].empty();
+  const inventory = await readJson(path.join(root, 'inventory.json'), null);
+  return emptyDecisions(inventory?.round ?? 0);
+}
+
 export async function readDoc(root, name) {
-  const spec = DOCS[name];
-  return readJson(path.join(root, spec.file), spec.empty());
+  const file = path.join(root, DOCS[name].file);
+  try {
+    return await readJson(file);
+  } catch (err) {
+    if (err.code === 'ENOENT') return emptyDoc(root, name);
+    throw err;
+  }
 }
 
 /**

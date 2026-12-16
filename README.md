@@ -6,7 +6,7 @@ Apps grow. After a few years there are six kinds of primary button, ninety color
 
 It is written in the open [Agent Skills](https://agentskills.io) format and does not depend on any particular agent, programming language or framework. No component workshop tool is needed.
 
-> **Status: beta.** The scripts and both pages pass an end-to-end run against the bundled sample app, on macOS with Node.js 20 and 25. An agent has followed stages 1 and 2 from the text alone. Stages 3 to 8 have not yet been followed by an agent on a real project, and Windows and Linux are untested. Expect rough edges, and please [open an issue](../../issues) when you hit one.
+> **Status: beta.** The scripts and both pages pass an end-to-end run against the bundled sample app, on macOS with Node.js 20 and 25. An agent has followed all eight stages on the sample app from the text alone, and the guides were revised where it had to guess; the revised text has not been through a full run yet. No run on a real project has been made, other kinds of app (single-page apps, very large inventories) and the "renew" direction are untested, and so are Windows and Linux. Expect rough edges, and please [open an issue](../../issues) when you hit one.
 
 ## How it goes
 
@@ -25,7 +25,7 @@ Nothing in your app's code changes before you approve the design at the end of s
 
 ### Sorting page
 
-Every part and value, as it really looks, with five choices: adopt, adjust, redesign, merge or retire, exception. Suggestions are shown but never preselected. You can paste reference pictures, with a note on each.
+Every part and value, as it really looks, with five choices: adopt, adjust, redesign, merge or retire, exception. Suggestions are shown but never preselected. You can paste reference pictures, with a note on each. Colors that can hardly be told apart are marked as twins of the most used one and merge in one click, a merge target is picked from pictures, and the end of the page lists what is still open and what to do next.
 
 ![The sorting page: buttons found in the sample app, each with a picture and five choices](docs/images/review.png)
 

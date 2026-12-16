@@ -3,7 +3,7 @@
 // for an answer. Run this first when picking the work up again.
 import http from 'node:http';
 import path from 'node:path';
-import { ACTIONS, STAGES, allEntries, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
+import { ACTIONS, STAGES, VERDICTS, allEntries, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
 import { readDoc } from './lib/docs.mjs';
 
 const HELP = `Usage: node status.mjs [--json] [--root <dir>]
@@ -68,12 +68,20 @@ const tally = Object.fromEntries([...ACTIONS, 'undecided'].map((a) => [a, 0]));
 const problems = [];
 const questions = [];
 
+const undecided = [];
 for (const { id } of entries) {
-  const d = decisions.items?.[id];
-  tally[d?.action || 'undecided']++;
+  const action = decisions.items?.[id]?.action;
+  // An answer this skill does not know (a hand-edited or damaged file) is no decision.
+  const known = ACTIONS.includes(action) ? action : 'undecided';
+  tally[known]++;
+  if (known === 'undecided') undecided.push(id);
 }
 for (const [id, d] of Object.entries(decisions.items || {})) {
   if (!d?.action) continue;
+  if (!ACTIONS.includes(d.action)) {
+    problems.push(`${id}: unknown answer "${String(d.action).slice(0, 40)}" (one of: ${ACTIONS.join(', ')})`);
+    continue;
+  }
   const self = byId.get(id);
   if (!self) {
     problems.push(`${id}: decided, but not in the inventory`);
@@ -99,8 +107,10 @@ for (const [id, d] of Object.entries(decisions.items || {})) {
       else problems.push(`${id}: merges into ${d.mergeInto}, which itself merges into ${cursor}; point it at ${cursor}`);
     } else if (!targetAction) questions.push(`${id}: merges into ${d.mergeInto}, which is still undecided`);
   }
-  if (d.action === 'merge' && !d.mergeInto && (self.entry.usageCount ?? self.entry.renderedCount ?? 0) > 0) {
-    questions.push(`${id}: retired while still in use; ask what replaces it`);
+  if (d.action === 'merge' && !d.mergeInto) {
+    // The page writes "retire": true when the user presses "Retire it". Without it the answer is half given.
+    if (!d.retire) questions.push(`${id}: "merge / retire" with neither a target nor "retire": true; ask which was meant`);
+    else if ((self.entry.usageCount ?? self.entry.renderedCount ?? 0) > 0) questions.push(`${id}: retired while still in use; ask what replaces it`);
   }
   const hasInput = Boolean(d.note || d.request || d.references?.length || d.urls?.length);
   if (d.action === 'adjust' && !hasInput) questions.push(`${id}: "adjust" without saying what to change`);
@@ -108,7 +118,20 @@ for (const [id, d] of Object.entries(decisions.items || {})) {
 }
 if (inventory && !decisions.direction) questions.push('The overall direction (keep / renew) is not chosen yet.');
 
+for (const [id, answer] of Object.entries(feedback.items || {})) {
+  if (answer?.verdict && !VERDICTS.includes(answer.verdict)) problems.push(`${id}: unknown answer "${String(answer.verdict).slice(0, 40)}" to the proposals (one of: ${VERDICTS.join(', ')})`);
+}
+
+// What earlier sessions wrote down with --note. The lines the scripts write by themselves say nothing new.
+const notes = (state.log || []).filter((entry) => entry?.note && !/^(Stage \d+: \w+|Workspace created)\.$/.test(entry.note)).map(({ at, stage, note }) => ({ at, stage, note }));
+
 const needsReview = Object.keys(decisions.needsReview || {});
+// Pictures the user attached to a request or a note: each has to be opened and looked at.
+const referencePictures = [
+  ...Object.entries(decisions.items || {}).map(([id, d]) => ({ id, pictures: d?.references?.length || 0 })),
+  ...(decisions.additions || []).map((a) => ({ id: `part to add "${a?.name || '?'}"`, pictures: a?.references?.length || 0 })),
+  ...(decisions.inventoryNotes || []).map((n, i) => ({ id: `inventory note ${i + 1}`, pictures: n?.references?.length || 0 })),
+].filter((r) => r.pictures);
 const redesign = Object.entries(decisions.items || {}).filter(([, d]) => d?.action === 'redesign').map(([id]) => id);
 const proposalItems = Object.entries(proposals.items || {}).map(([id, p]) => {
   const latest = p.rounds?.[p.rounds.length - 1];
@@ -139,6 +162,8 @@ const summary = {
     revision: decisions.revision,
     direction: decisions.direction,
     tally,
+    undecided,
+    referencePictures,
     needsReview,
     additions: decisions.additions?.length || 0,
     inventoryNotes: decisions.inventoryNotes?.length || 0,
@@ -148,6 +173,7 @@ const summary = {
   questions,
   proposals: { items: proposalItems, redesignWithoutProposals: waiting },
   parts: state.parts || {},
+  notes,
 };
 
 if (args.json) {
@@ -173,9 +199,12 @@ if (summary.inventory) {
   const sorted = entries.length - tally.undecided;
   lines.push('', sorted || decisions.direction ? `Decisions (revision ${decisions.revision}): direction ${decisions.direction || 'not chosen'}` : 'Decisions: the user has not sorted anything yet');
   lines.push(`  ${[...ACTIONS, 'undecided'].map((a) => `${a} ${tally[a]}`).join(', ')}`);
+  // Named while they are few enough to chase one by one; --json always has the whole list.
+  if (sorted && undecided.length && undecided.length <= 12) lines.push(`  still undecided: ${undecided.join(', ')}`);
   if (needsReview.length) lines.push(`  back to undecided because the look changed: ${needsReview.join(', ')}`);
   const extras = [`parts to add ${summary.decisions.additions}`, `notes about the inventory ${summary.decisions.inventoryNotes}`, `pictures supplied by the user ${summary.decisions.captures}`];
   lines.push(`  ${extras.join(', ')}`);
+  if (referencePictures.length) lines.push(`  pictures attached to requests (open each one): ${referencePictures.map((r) => `${r.id} (${r.pictures})`).join(', ')}`);
 } else {
   lines.push('', 'No inventory yet.');
 }
@@ -194,5 +223,9 @@ if (proposalItems.length || waiting.length) {
 }
 if (Object.keys(summary.parts).length) {
   lines.push('', 'Parts in progress:', ...Object.entries(summary.parts).map(([id, value]) => `  - ${id}: ${typeof value === 'string' ? value : JSON.stringify(value)}`));
+}
+if (notes.length) {
+  const shown = notes.slice(-12);
+  lines.push('', `Notes from earlier sessions${notes.length > shown.length ? ` (the last ${shown.length} of ${notes.length}; all are in state.json)` : ''}:`, ...shown.map((n) => `  - ${String(n.at || '').slice(0, 10)} (stage ${n.stage}): ${n.note}`));
 }
 process.stdout.write(`${lines.join('\n')}\n`);

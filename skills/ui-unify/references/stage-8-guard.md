@@ -7,7 +7,7 @@ Goal: the mess does not grow back. Two guards: a check that finds hard-coded val
 Use what the project already has; add no new tool.
 
 - **The project has a style linter or a code linter with style rules**: turn on its rules against literal colors (and literal spacing, radii and shadows where it supports them), with the token files and the files of the exceptions excluded. Fix or annotate what it reports.
-- **It has none**: add a small search to the project's existing check or test command, written in whatever the project already uses for scripts. It looks for the old literal values (the keys of `design/migration.json`) and for color literals in general, outside the token files and the exceptions, and fails with the file and line when it finds one. Keep the list of excluded paths next to it, with a comment for each exclusion.
+- **It has none**: add a small search to the project's existing check or test command, written in whatever the project already uses for scripts. It looks for the old literal values (the keys of `design/migration.json`) and for color literals in general, outside the token files and the exceptions, and fails with the file and line when it finds one. Keep the list of excluded paths next to it, with a comment for each exclusion. The check is committed and the workspace is not: copy the old values into the check itself, so that it reads nothing from the workspace when it runs.
 
 Either way, write down in `DESIGN.md` how to run it and how to mark a deliberate exception.
 
@@ -39,14 +39,16 @@ Keep the earlier scan, scan once more, and compare the two:
 
 ```
 node <skill>/scripts/snapshot.mjs --label scan --files scan.json
-node <skill>/scripts/capture.mjs scan
+node <skill>/scripts/capture.mjs scan --only <the ids of the app's own screens>
 ```
 
-Tell the user the before and after in numbers: distinct colors, font sizes, spacing values, button looks and so on. Mention what is left on purpose (exceptions, undecided entries, behavior changes put off) so nothing looks forgotten.
+Leave the catalog out with `--only`: it shows every part in every state and would distort the numbers.
+
+Tell the user the before and after in numbers: distinct colors, font sizes, spacing values, button looks and so on. The number of distinct values alone can undersell the result, because the browser's own controls and the exceptions keep rare values alive: also give the share of all uses that now sits on a token value (add up `renderedCount`). Mention what is left on purpose (exceptions, undecided entries, behavior changes put off) so nothing looks forgotten.
 
 ## 4. Close
 
-- Stop the local server if it is running.
+- Stop the local server if it is running, and the app if you started it.
 - The workspace `.local/ui-unify/` can stay: it lets the work resume, for the undecided entries or the next round. It is not committed. Tell the user they can delete it whenever they like, and that `history/` holds every earlier state.
 - `status.mjs --set-stage 8 --next "Done. Undecided entries can be picked up again at any time." --note "Guards in place; user confirmed."`
 

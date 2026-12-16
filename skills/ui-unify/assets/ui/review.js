@@ -24,10 +24,39 @@
   // ---- the list ---------------------------------------------------------------
   const entries = new Map(); // id -> { id, entry, group, token }
   const groups = []; // { key, title, token, ids }
+
+  // Colors hardly anyone can tell apart are shown together: the most used one leads, and the others
+  // follow it as its twins. Each twin stays an entry of its own; the page only offers to merge them in one go.
+  const TWIN = 2; // the distance below which, as the hint over the colors says, people rarely see a difference
+  const twinLeader = new Map(); // twin id -> { leader, distance }
+  const twinsOf = new Map(); // leader id -> twin ids, nearest first
+  function leadersFirst(list) {
+    const distance = (a, b) => {
+      const d = (a.similarity || {})[b.id];
+      return d !== undefined ? d : (b.similarity || {})[a.id];
+    };
+    const order = [];
+    list.forEach((entry, index) => {
+      if (twinLeader.has(entry.id)) return;
+      // Only colors used less than this one, and not already someone's twin, can follow it.
+      const mine = list
+        .slice(index + 1)
+        .filter((other) => !twinLeader.has(other.id))
+        .map((other) => ({ other, d: distance(entry, other) }))
+        .filter((x) => x.d !== undefined && x.d < TWIN)
+        .sort((a, b) => a.d - b.d);
+      for (const { other, d } of mine) twinLeader.set(other.id, { leader: entry.id, distance: d });
+      if (mine.length) twinsOf.set(entry.id, mine.map((x) => x.other.id));
+      order.push(entry, ...mine.map((x) => x.other));
+    });
+    return order;
+  }
+
   for (const key of TOKEN_GROUPS) {
     const list = (inventory.tokens && inventory.tokens[key]) || [];
     if (!list.length) continue;
-    const ids = [...list].sort((a, b) => usageOf(b) - usageOf(a)).map((entry) => {
+    const byUse = [...list].sort((a, b) => usageOf(b) - usageOf(a));
+    const ids = (key === 'color' ? leadersFirst(byUse) : byUse).map((entry) => {
       entries.set(entry.id, { id: entry.id, entry, group: `token-${key}`, token: key });
       return entry.id;
     });
@@ -71,13 +100,18 @@
       doc.items = doc.items || {};
       doc.items[id] = doc.items[id] || { action: null };
       mutate(doc.items[id], doc);
+      // "Retire it" is an answer to "merge / retire" only: it does not outlive a change of mind.
+      if (doc.items[id].action !== 'merge') delete doc.items[id].retire;
       tidy(doc, id);
     });
+    queueFinish();
   }
 
   function mergeProblem(id) {
     const d = decisionOf(id);
-    if (d.action !== 'merge' || !d.mergeInto) return null;
+    if (d.action !== 'merge') return null;
+    // "Merge / retire" with neither a target nor the word "retire" is half an answer.
+    if (!d.mergeInto) return d.retire ? null : t('merge.unset');
     const self = entries.get(id);
     const target = entries.get(d.mergeInto);
     if (d.mergeInto === id) return t('merge.self');
@@ -86,6 +120,101 @@
     const targetAction = decisionOf(d.mergeInto).action;
     if (targetAction === 'merge' || targetAction === 'exception') return t('merge.targetGone', { id: d.mergeInto, action: t(`action.${targetAction}`) });
     return null;
+  }
+
+  // A change to one card can make another card's merge target wrong (or right again),
+  // so every visible warning is checked again whenever anything changes.
+  const mergeWarnings = new Map(); // id -> the function that shows or hides the warning on its card
+  const twinButtons = new Map(); // leader id -> the function that redraws its "merge the twins" button
+
+  /** The twins of a leader that still wait for a decision. None when the leader itself is going away. */
+  function openTwins(leader) {
+    const action = decisionOf(leader).action;
+    if (action === 'merge' || action === 'exception') return [];
+    return (twinsOf.get(leader) || []).filter((id) => !decisionOf(id).action);
+  }
+  function mergeTwins(leaders) {
+    bulkChange(
+      leaders.flatMap(openTwins),
+      (id) => {
+        edit(id, (d) => {
+          d.action = 'merge';
+          d.mergeInto = twinLeader.get(id).leader;
+          delete d.retire;
+        });
+        return true;
+      },
+      (n) => t('bulk.done', { n }),
+    );
+  }
+
+  /** A small picture of an entry, for places where it is named as a merge target. */
+  function thumb(info) {
+    const box = h('span', { class: 'thumb' });
+    if (info.token) box.append(tokenVisual(info));
+    else if (info.entry.screenshots && info.entry.screenshots.element) box.append(h('img', { src: info.entry.screenshots.element, alt: '', loading: 'lazy', decoding: 'async' }));
+    return box;
+  }
+  const nameOf = (info) => (info.token ? info.entry.value : info.entry.name || '');
+
+  // ---- choosing a merge target from pictures --------------------------------------------
+  const picker = h('dialog', { class: 'lightbox picker' });
+  document.body.append(picker);
+  function openPicker(id, onPick) {
+    const self = entries.get(id);
+    const group = groups.find((g) => g.key === self.group);
+    // What looks alike comes first: that is where a target is most likely to be.
+    const near = (self.entry.similarTo || []).filter((other) => other !== id && group.ids.includes(other));
+    const order = [...near, ...group.ids.filter((other) => other !== id && !near.includes(other))];
+    const list = h('div', { class: 'picker-list' });
+    const pick = (other) => {
+      picker.close();
+      onPick(other);
+    };
+    const row = (other) => {
+      const info = entries.get(other);
+      const action = decisionOf(other).action;
+      // Something that is itself merged away or left alone cannot take others in.
+      const gone = action === 'merge' || action === 'exception';
+      const facts = [];
+      if (info.entry.renderedCount !== null && info.entry.renderedCount !== undefined) facts.push(t('count.screen', { n: info.entry.renderedCount }));
+      if (near.includes(other)) facts.push(self.entry.similarity && self.entry.similarity[other] !== undefined ? `${t('similar')} (${self.entry.similarity[other]})` : t('similar'));
+      if (action) facts.push(describeDecision(decisionOf(other)));
+      return h(
+        'button',
+        { type: 'button', class: 'picker-row', disabled: gone, dataset: { id: other }, on: { click: () => pick(other) } },
+        thumb(info),
+        h('span', { class: 'picker-text' }, h('span', {}, h('code', { class: 'card-id', text: other }), ' ', h('span', { text: nameOf(info) })), h('span', { class: 'hint', text: facts.join(' \u00B7 ') })),
+      );
+    };
+    const draw = (query) => {
+      const shown = order.filter((other) => !query || `${other} ${nameOf(entries.get(other))}`.toLowerCase().includes(query));
+      put(list, ...(shown.length ? shown.map(row) : [h('p', { class: 'hint picker-none', text: t('filter.none') })]));
+    };
+    const search = h('input', {
+      type: 'search',
+      class: 'field',
+      placeholder: t('picker.search'),
+      'aria-label': t('picker.search'),
+      on: {
+        input: (event) => draw(event.target.value.trim().toLowerCase()),
+        keydown: (event) => {
+          if (event.key !== 'Enter') return;
+          const first = list.querySelector('.picker-row:not([disabled])');
+          if (first) pick(first.dataset.id);
+          event.preventDefault();
+        },
+      },
+    });
+    put(
+      picker,
+      h('div', { class: 'lightbox-head' }, h('h2', { text: t('picker.title', { id }) }), h('button', { type: 'button', class: 'btn', text: t('close'), on: { click: () => picker.close() } })),
+      h('div', { class: 'picker-tools' }, search),
+      list,
+    );
+    draw('');
+    if (!picker.open) picker.showModal();
+    search.focus();
   }
 
   // ---- pictures and samples ---------------------------------------------------------
@@ -183,7 +312,8 @@
   // ---- one card -----------------------------------------------------------------------
   function describeDecision(d) {
     if (!d || !d.action) return t('undecided');
-    return d.action === 'merge' ? (d.mergeInto ? t('merge.into', { id: d.mergeInto }) : t('merge.retire')) : t(`action.${d.action}`);
+    if (d.action !== 'merge') return t(`action.${d.action}`);
+    return d.mergeInto ? t('merge.into', { id: d.mergeInto }) : d.retire ? t('merge.retire') : t('merge.unset.short');
   }
 
   function suggestionLine(info) {
@@ -203,7 +333,11 @@
     if (!s || !s.action) return false;
     edit(id, (d, doc) => {
       d.action = s.action;
-      if (s.action === 'merge') d.mergeInto = s.mergeInto || '';
+      if (s.action === 'merge') {
+        d.mergeInto = s.mergeInto || '';
+        if (s.mergeInto) delete d.retire;
+        else d.retire = true;
+      }
       if (doc.needsReview) delete doc.needsReview[id];
     });
     return true;
@@ -219,6 +353,8 @@
     const counts = [];
     if (entry.usageCount !== null && entry.usageCount !== undefined) counts.push(t('count.code', { n: entry.usageCount }));
     if (entry.renderedCount !== null && entry.renderedCount !== undefined) counts.push(t('count.screen', { n: entry.renderedCount }));
+    // What a value is used for: a white used as text is another decision than a white used as a background.
+    const roles = Object.entries(entry.roles || {}).sort((a, b) => b[1] - a[1]);
     const where = [];
     if ((entry.files || []).length) where.push(h('div', {}, h('span', { class: 'meta-label', text: t('meta.files') }), h('ul', {}, entry.files.map((f) => h('li', {}, h('code', { text: f }))))));
     if ((entry.urls || []).length) where.push(h('div', {}, h('span', { class: 'meta-label', text: t('meta.screens') }), h('ul', {}, entry.urls.map((u) => h('li', {}, h('code', { text: u }))))));
@@ -242,6 +378,15 @@
       similar.push(more);
     }
     const stateNotes = Object.entries(entry.stateNotes || {}).filter(([, v]) => v !== 'not applicable');
+    const twin = twinLeader.get(id);
+    const twinLine = twinsOf.has(id) ? h('p', { class: 'twins', hidden: true }) : null;
+    if (twinLine) {
+      twinButtons.set(id, () => {
+        const open = openTwins(id).length;
+        twinLine.hidden = open === 0;
+        put(twinLine, open ? h('button', { type: 'button', class: 'btn', text: t('twins.merge', { n: open }), on: { click: () => mergeTwins([id]) } }) : null);
+      });
+    }
 
     node.append(
       figure(info),
@@ -256,11 +401,14 @@
         ),
         info.token && entry.property ? h('p', { class: 'hint', text: entry.property }) : null,
         counts.length ? h('p', { class: 'counts' }, counts.map((c) => h('span', { text: c }))) : null,
+        roles.length ? h('p', { class: 'counts roles' }, roles.map(([role, n]) => h('span', { text: `${label(`role.${role}`, role)} ${n}` }))) : null,
         entry.countNote ? h('p', { class: 'hint', text: entry.countNote }) : null,
         stateNotes.length
           ? h('p', { class: 'hint', text: stateNotes.map(([k, v]) => `${label(`shot.${k}`, k)}: ${label(`state.${v}`, v)}`).join('; ') })
           : null,
+        twin ? h('p', { class: 'hint', text: t('twins.of', { id: twin.leader, d: twin.distance }) }) : null,
         similar.length ? h('p', { class: 'similar' }, h('span', { class: 'meta-label', text: t('similar') }), similar) : null,
+        twinLine,
         (entry.overlaps || []).length
           ? h('p', { class: 'similar' }, h('span', { class: 'meta-label', text: t('overlaps') }), entry.overlaps.map((other) => h('button', { type: 'button', class: 'chip', text: other, on: { click: () => reveal(other) } })))
           : null,
@@ -299,6 +447,7 @@
       const d = decisionOf(id);
       put(form);
       if (!d.action) return;
+      form.append(h('p', { class: 'hint choice-help', text: t(`action.${d.action}.help`) }));
       if (d.action === 'adopt' || d.action === 'exception') {
         form.append(noteField('note', 'field.note', null, 1));
       } else if (d.action === 'adjust') {
@@ -327,37 +476,44 @@
           pictures(),
         );
       } else if (d.action === 'merge') {
-        const listId = `targets-${info.group}`;
         const problem = h('p', { class: 'problem' });
+        const target = h('div', { class: 'merge-target' });
         const showProblem = () => {
           const text = mergeProblem(id);
           problem.textContent = text || '';
           problem.hidden = !text;
         };
-        form.append(
-          h(
-            'label',
-            { class: 'field-row' },
+        const setTarget = (value) => {
+          edit(id, (x) => {
+            x.mergeInto = value;
+            if (value) delete x.retire;
+            else x.retire = true;
+          });
+          showTarget();
+          refreshSummary();
+          target.querySelector('.pick-target').focus();
+        };
+        const showTarget = () => {
+          const now = decisionOf(id);
+          const other = now.mergeInto ? entries.get(now.mergeInto) : null;
+          put(
+            target,
             h('span', { class: 'field-label', text: t('field.mergeInto') }),
-            h('input', {
-              type: 'text',
-              class: 'field',
-              list: listId,
-              placeholder: t('field.mergeInto.placeholder'),
-              value: d.mergeInto || '',
-              on: {
-                input: (event) => {
-                  edit(id, (x) => (x.mergeInto = event.target.value.trim()));
-                  showProblem();
-                  refreshSummary();
-                },
-              },
-            }),
-          ),
-          problem,
-          noteField('note', 'field.note', null, 1),
-        );
-        showProblem();
+            now.mergeInto
+              ? h('span', { class: 'merge-chosen' }, other ? thumb(other) : null, h('code', { class: 'card-id', text: now.mergeInto }), other ? h('span', { text: nameOf(other) }) : null)
+              : h('span', { class: 'merge-chosen', text: now.retire ? t('merge.retire.long') : t('merge.none') }),
+            h(
+              'span',
+              { class: 'merge-buttons' },
+              h('button', { type: 'button', class: 'btn pick-target', text: now.mergeInto ? t('merge.change') : t('merge.pick'), on: { click: () => openPicker(id, setTarget) } }),
+              now.retire && !now.mergeInto ? null : h('button', { type: 'button', class: 'btn retire', text: t('merge.retire.do'), on: { click: () => setTarget('') } }),
+            ),
+          );
+          showProblem();
+        };
+        form.append(target, problem, noteField('note', 'field.note', null, 1));
+        mergeWarnings.set(id, showProblem);
+        showTarget();
       }
     }
 
@@ -421,6 +577,7 @@
       if (d.action === 'merge' && d.mergeInto === undefined) {
         const s = entries.get(id).entry.suggestion;
         d.mergeInto = (s && s.action === 'merge' && s.mergeInto) || '';
+        if (s && s.action === 'merge' && !s.mergeInto) d.retire = true;
       }
       if (doc.needsReview) delete doc.needsReview[id];
     });
@@ -455,13 +612,14 @@
       return card.node;
     };
     const count = h('span', { class: 'group-count' });
-    const bulk = h('button', { type: 'button', class: 'btn', on: { click: () => useSuggestions(group) } });
+    const bulk = h('button', { type: 'button', class: 'btn bulk-suggestions', on: { click: () => useSuggestions(group) } });
+    const leaders = group.ids.filter((id) => twinsOf.has(id));
+    const twins = leaders.length ? h('button', { type: 'button', class: 'btn bulk-twins', on: { click: () => mergeTwins(leaders) } }) : null;
     const node = h(
       'section',
       { class: 'group', id: `g-${group.key}` },
-      h('header', { class: 'group-head' }, h('h2', { text: group.title }), count, bulk),
+      h('header', { class: 'group-head' }, h('h2', { text: group.title }), count, twins, bulk),
       group.token ? h('p', { class: 'hint group-hint', text: t(`group.${group.token}.hint`) }) : null,
-      h('datalist', { id: `targets-${group.key}` }, group.ids.map((id) => h('option', { value: id }))),
       h('div', { class: 'cards' }, shown.map(makeCard)),
       folded.length
         ? h(
@@ -483,6 +641,11 @@
       const open = group.ids.filter((id) => !decisionOf(id).action && entries.get(id).entry.suggestion && entries.get(id).entry.suggestion.action).length;
       bulk.hidden = open === 0;
       bulk.textContent = t('bulk.suggestions', { n: open });
+      if (twins) {
+        const waiting = leaders.reduce((n, id) => n + openTwins(id).length, 0);
+        twins.hidden = waiting === 0;
+        twins.textContent = t('twins.mergeAll', { n: waiting });
+      }
     };
     return { node, refresh };
   }
@@ -545,6 +708,7 @@
               change: () => {
                 sync.change((doc) => (doc.direction = value));
                 render();
+                refreshSummary();
               },
             },
           }),
@@ -630,6 +794,79 @@
     return { node, refresh: render };
   }
 
+  // ---- before the user leaves -------------------------------------------------------------
+  const LISTED = 12; // more than this many entries are counted, not named
+  function finishSection() {
+    const node = h('section', { class: 'panel', id: 'finish' });
+    const chips = (ids) => [
+      ...ids.slice(0, LISTED).map((id) => h('button', { type: 'button', class: 'chip', text: id, on: { click: () => reveal(id) } })),
+      ids.length > LISTED ? h('span', { class: 'hint', text: t('finish.more', { n: ids.length - LISTED }) }) : null,
+    ];
+    const line = (key, ids) => (ids.length ? h('li', {}, h('span', { text: t(key, { n: ids.length }) }), ...chips(ids)) : null);
+    const refresh = () => {
+      const undecided = [];
+      const open = { adjust: [], redesign: [], target: [], waiting: [], retired: [] };
+      for (const id of entries.keys()) {
+        const d = decisionOf(id);
+        if (!d.action) {
+          undecided.push(id);
+          continue;
+        }
+        const said = Boolean(d.note || d.request || (d.references || []).length || (d.urls || []).length);
+        if (d.action === 'adjust' && !said) open.adjust.push(id);
+        if (d.action === 'redesign' && !said && !d.auto) open.redesign.push(id);
+        if (d.action === 'merge') {
+          if (mergeProblem(id)) open.target.push(id);
+          else if (!d.mergeInto) open.retired.push(id);
+          else if (!decisionOf(d.mergeInto).action) open.waiting.push(id);
+        }
+      }
+      const checks = [
+        sync.doc.direction ? null : h('li', {}, h('span', { text: t('finish.direction') }), h('a', { class: 'chip', href: '#direction', text: t('direction.title') })),
+        line('finish.target', open.target),
+        line('finish.adjust', open.adjust),
+        line('finish.redesign', open.redesign),
+        line('finish.waiting', open.waiting),
+        line('finish.retired', open.retired),
+      ].filter(Boolean);
+      put(
+        node,
+        h('h2', { text: t('finish.title') }),
+        undecided.length
+          ? h(
+              'p',
+              { class: 'similar' },
+              h('span', { text: t('finish.undecided', { n: undecided.length }) }),
+              ...chips(undecided),
+              h('button', {
+                type: 'button',
+                class: 'btn btn-quiet',
+                text: t('finish.showUndecided'),
+                on: {
+                  click: () => {
+                    clearFilter();
+                    tools.chips.querySelectorAll('.chip')[1].click();
+                    $('#main .tools').scrollIntoView({ block: 'start' });
+                  },
+                },
+              }),
+            )
+          : h('p', { text: t('finish.allDecided') }),
+        checks.length ? h('div', { class: 'finish-checks' }, h('p', { class: 'meta-label', text: t('finish.checks') }), h('ul', {}, checks)) : null,
+        h('p', { class: 'finish-next', text: sync.mode === 'server' ? t('finish.tell') : t('finish.tell.file') }),
+      );
+    };
+    return { node, refresh };
+  }
+  let finish = null;
+  // Typing a note changes what the closing panel has to say; it is redrawn a moment after the last key.
+  let finishTimer = null;
+  function queueFinish() {
+    if (!finish) return;
+    clearTimeout(finishTimer);
+    finishTimer = setTimeout(() => finish.refresh(), 200);
+  }
+
   // ---- summary, filter, rail ---------------------------------------------------------------
   const summary = { meterSlot: h('div', { class: 'meter-slot' }), text: h('span', { class: 'progress-text' }), rail: new Map() };
 
@@ -646,6 +883,8 @@
       meter(ACTIONS.map((a) => ({ tone: a, count: counts[a], label: t(`action.${a}`) })), entries.size),
     );
     summary.text.textContent = t('progress', { done: decided, total: entries.size }) + (problems ? ` ${t('problems', { n: problems })}` : '');
+    for (const show of mergeWarnings.values()) show();
+    for (const draw of twinButtons.values()) draw();
     for (const group of groups) {
       groupNodes.get(group.key).refresh();
       const done = group.ids.filter((id) => decisionOf(id).action).length;
@@ -653,6 +892,7 @@
       item.count.textContent = `${done}/${group.ids.length}`;
       item.link.classList.toggle('is-done', done === group.ids.length);
     }
+    if (finish) finish.refresh();
     applyFilter();
   }
 
@@ -665,8 +905,17 @@
     const text = `${id} ${info.entry.name || ''} ${info.entry.value || ''} ${(info.entry.files || []).join(' ')}`.toLowerCase();
     return text.includes(query);
   }
+  const tools = { chips: null, search: null, none: null };
+  function clearFilter() {
+    filter = 'all';
+    query = '';
+    tools.search.value = '';
+    tools.chips.querySelectorAll('.chip').forEach((chip, index) => chip.classList.toggle('is-on', index === 0));
+    applyFilter();
+  }
   function applyFilter() {
     const narrowed = filter !== 'all' || Boolean(query);
+    let shown = 0;
     for (const group of groups) {
       let visible = 0;
       for (const id of group.ids) {
@@ -674,11 +923,13 @@
         cards.get(id).node.hidden = !show;
         if (show) visible++;
       }
+      shown += visible;
       const node = groupNodes.get(group.key).node;
       node.hidden = visible === 0;
       const fold = node.querySelector('details.fold');
       if (fold && narrowed) fold.open = true;
     }
+    if (tools.none) tools.none.hidden = shown > 0;
   }
 
   function buildBar() {
@@ -740,7 +991,16 @@
         },
       },
     });
-    return h('div', { class: 'tools' }, select, search, h('p', { class: 'hint keys', text: t('keys.help') }));
+    // The five choices are explained once, here, and again on a card when one is chosen.
+    const legend = h(
+      'ul',
+      { class: 'legend', 'aria-label': t('legend.label') },
+      ACTIONS.map((action) => h('li', { class: `tone-${action}` }, h('span', { class: 'legend-mark' }), h('strong', { text: t(`action.${action}`) }), h('span', { text: t(`action.${action}.help`) }))),
+    );
+    tools.chips = select;
+    tools.search = search;
+    tools.none = h('p', { class: 'panel filter-none', hidden: true }, h('span', { text: t('filter.none') }), h('button', { type: 'button', class: 'btn', text: t('filter.clear'), on: { click: clearFilter } }));
+    return h('div', { class: 'tools' }, legend, select, search, h('p', { class: 'hint keys', text: t('keys.help') }), tools.none);
   }
 
   function buildRail(extra) {
@@ -770,6 +1030,7 @@
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return;
+    if (target.closest && target.closest('dialog')) return;
     const card = target.closest && target.closest('.card');
     if (event.key === 'j' || event.key === 'k') {
       const list = visibleCards();
@@ -836,6 +1097,7 @@
     const additions = listSection('additions', 'additions', [{ name: 'name' }, { name: 'request', long: true }]);
     const notes = listSection('inventory-notes', 'inventoryNotes', [{ name: 'note', long: true }]);
     sections = { direction, additions, inventoryNotes: notes };
+    finish = finishSection();
 
     const main = $('#main');
     put(main, 
@@ -856,9 +1118,9 @@
       groupNodes.set(group.key, built);
       main.append(built.node);
     }
-    main.append(additions.node, notes.node);
+    main.append(additions.node, notes.node, finish.node);
     buildRail([{ id: 'direction', title: t('direction.title') }]);
-    $('#rail').append(h('p', { class: 'rail-heading', text: t('rail.more') }), h('a', { href: '#additions', text: t('additions.title') }), h('a', { href: '#inventory-notes', text: t('inventoryNotes.title') }));
+    $('#rail').append(h('p', { class: 'rail-heading', text: t('rail.more') }), h('a', { href: '#additions', text: t('additions.title') }), h('a', { href: '#inventory-notes', text: t('inventoryNotes.title') }), h('a', { href: '#finish', text: t('finish.title') }));
     if (data.hasProposals) $('#rail').append(h('a', { href: 'proposals.html', text: t('proposals.title') }));
     refreshSummary();
     document.title = t('review.title');

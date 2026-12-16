@@ -151,6 +151,10 @@ try {
   check('near-duplicate blues are grouped', blues && blues.similarTo.some((s) => s.value === '#2463eb' || s.value === '#2968ec'));
   check('odd font sizes are counted', ['13px', '15px', '17px'].every((v) => scan.tokens.type.some((t) => t.property === 'font-size' && t.value === v)));
   check('every group has a thumbnail', scan.clusters.every((c) => c.thumbnail));
+  // Taking a screenshot leaves an empty style attribute on form fields; that must not count.
+  const inline = (kind) => scan.clusters.filter((c) => c.kindGuess === kind).flatMap((c) => c.samples).filter((s) => s.inlineStyle).length;
+  check('a style attribute is reported only where the markup has one', inline('input') === 0 && inline('checkbox') === 0 && inline('select') > 0, `input ${inline('input')}, checkbox ${inline('checkbox')}, select ${inline('select')}`);
+  check('a look shared by links and buttons is sampled from a button', cluster('btn-primary').some((c) => c.tags.a && c.tags.button) && cluster('btn-primary').every((c) => !c.tags.button || c.samples[0].canDisable));
 
   run('inventory.mjs', ['draft', '--root', root]);
   const draft = await readJson(path.join(root, 'inventory.next.json'));
@@ -191,6 +195,12 @@ try {
   const curated = await readJson(path.join(root, 'inventory.next.json'));
   check('a folded state lives on in its part', curated.items.find((i) => i.draftKey === primary.draftKey).variantHashes.includes(disabledPrimary.styleHash) && !curated.items.some((i) => i.draftKey === disabledPrimary.draftKey));
   check('addresses are not repeated for screens that share one', draft.items.every((i) => new Set(i.urls).size === i.urls.length));
+  const foldedPrimary = curated.items.find((i) => i.draftKey === primary.draftKey);
+  check(
+    'what was folded still counts for its part, once',
+    foldedPrimary.renderedCount === primary.renderedCount + disabledPrimary.renderedCount && disabledPrimary.urls.every((u) => foldedPrimary.urls.includes(u)),
+    `${primary.renderedCount} + ${disabledPrimary.renderedCount} -> ${foldedPrimary.renderedCount}`,
+  );
   run('inventory.mjs', ['apply', '--root', root]);
   run('capture.mjs', ['shoot', '--root', root], { env });
   let inventory = await readJson(path.join(root, 'inventory.json'));
@@ -206,6 +216,26 @@ try {
   check('an item that cannot be found is marked, not dropped', missing.captureStatus === 'missed' && missing.screenshots === null);
   check('a whole screen can be an item', inventory.items.find((i) => i.kind === 'Screen').screenshots.element.endsWith('.png'));
   check('at least 100 entries for the page to handle', inventory.items.length + Object.values(inventory.tokens).flat().length >= 100);
+  check('a part seen as both link and button gets its disabled picture', Boolean(shot.states.disabled));
+  const divButton = inventory.items.find((i) => i.styleHash === cluster('btn-div')[0].styleHash);
+  check('a clickable element the keyboard cannot reach gets a note instead of a forced focus picture', divButton.screenshots.states.focus === null && divButton.stateNotes?.focus === 'cannot take keyboard focus', JSON.stringify(divButton.stateNotes));
+
+  // Two things the sample screens do not have by themselves, tried with a throwaway configuration:
+  // an element far taller than the window, and screens whose addresses differ only after "#".
+  const ordersTable = scan.clusters.find((c) => c.kindGuess === 'table' && c.perScreen.orders);
+  const lowWindow = Math.floor(ordersTable.size.height / 3);
+  const hashScreen = (id) => ({ id, name: id, url: '/orders#list', steps: [{ click: '.rowDel' }] });
+  await fs.writeFile(path.join(root, 'config.json'), JSON.stringify({ ...config, capture: { ...config.capture, viewport: { width: 1280, height: lowWindow } }, screens: [...config.screens, hashScreen('hash-one'), hashScreen('hash-two')] }, null, 2));
+  await fs.writeFile(path.join(root, 'tall.json'), JSON.stringify({ items: [{ id: 'tall-probe', capture: { screen: 'orders', selector: ordersTable.samples.find((sample) => sample.screen === 'orders').selector } }] }));
+  run('capture.mjs', ['shoot', '--root', root, '--inventory', path.join(root, 'tall.json')], { env });
+  const tall = pngSize(await fs.readFile(path.join(root, 'screenshots', 'tall-probe.png')));
+  const scale = config.capture.deviceScaleFactor ?? 2;
+  check('a very tall element is pictured from its top, one window high', tall.height > 0 && tall.height <= lowWindow * scale, `${tall.height} px for a window of ${lowWindow * scale} px`);
+  const hashOut = run('capture.mjs', ['pages', '--root', root, '--only', 'hash-one,hash-two', '--tag', 'probe'], { env });
+  check('screens whose addresses differ only after "#" each start from a fresh page', (hashOut.match(/^ {2}ok /gm) || []).length === 2 && !/missed/.test(hashOut), hashOut);
+  await fs.writeFile(path.join(root, 'config.json'), JSON.stringify(config, null, 2));
+  await fs.rm(path.join(root, 'tall.json'));
+  for (const name of ['tall-probe.png', 'tall-probe-context.jpg', 'pages/hash-one-probe.png', 'pages/hash-two-probe.png']) await fs.rm(path.join(root, 'screenshots', name), { force: true });
 
   section('Review page with the local server');
   const reviewPort = await freePort();
@@ -233,6 +263,10 @@ try {
   check('the token is not left in the address bar', !page.url().includes('t='));
   check('coverage is shown at the top', /8 of 9 screens captured/.test(await page.locator('.coverage').innerText()));
   check('nothing is preselected', (await page.locator('.choice.is-on').count()) === 0 && (await page.locator('input[name=direction]:checked').count()) === 0);
+  check('the five choices are explained on the page itself', (await page.locator('.legend li').count()) === 5 && /Make it the shared one as it is/.test(await page.locator('.legend').innerText()));
+  check('a color says what it is used for', /(text|background|border) \d+/.test(await page.locator('#c-color-01 .roles').innerText()));
+  const finishText = () => page.locator('#finish').innerText();
+  check('the end of the page says what is still open and what to do next', /still undecided/.test(await finishText()) && /direction is not chosen/.test(await finishText()) && /tell the AI/.test(await finishText()));
 
   const saved = () => page.waitForSelector('.status[data-status="saved"]', { timeout: 8000 });
   const disk = () => readJson(path.join(root, 'decisions.json'));
@@ -254,7 +288,10 @@ try {
   await card(redesignId).focus();
   await page.keyboard.press('3');
   check('a number key sets the decision', (await card(redesignId).getAttribute('data-action')) === 'redesign');
+  check('a chosen answer says on the card what it means', /Drop this look and design a new one/.test(await card(redesignId).locator('.choice-help').innerText()));
+  check('the closing panel names a redesign that says nothing yet', new RegExp(`"Redesign" with no request[^\\n]*\\n?[^]*${redesignId}`).test(await finishText()) && !/direction is not chosen/.test(await finishText()));
   await card(redesignId).locator('.card-form textarea').first().fill('A calmer button with more room.');
+  check('and drops it once there is a request', await until(async () => !/"Redesign" with no request/.test(await finishText()), 3000));
   await card(redesignId).locator('.card-form textarea').first().focus();
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
@@ -277,6 +314,7 @@ try {
   const pasted = await fs.readFile(path.join(root, reference.file));
   check('a very large picture is scaled down', pngSize(pasted).width === 2000 && pngSize(pasted).height === 800);
   check('direction, decision and request are on disk', doc.direction === 'keep' && doc.items[primaryId].action === 'adopt' && doc.items[redesignId].request === 'A calmer button with more room.');
+  check('the first save records which inventory round the decisions are about', doc.inventoryRound === 1, String(doc.inventoryRound));
   check('the inventory file is not touched by choosing', (await readJson(path.join(root, 'inventory.json'))).generatedAt === inventory.generatedAt);
 
   // Merge target problems.
@@ -284,36 +322,80 @@ try {
   const [mergeId, targetId] = buttons.filter((id) => id !== primaryId && id !== redesignId);
   await card(mergeId).focus();
   await page.keyboard.press('4');
-  await card(mergeId).locator('.card-form input.field').fill(targetId);
-  check('a valid merge target shows no problem', await card(mergeId).locator('.problem').isHidden());
+  check('"merge / retire" alone is half an answer, and the card says so', /Choose what it merges into/.test(await card(mergeId).locator('.problem').textContent()));
+  await card(mergeId).locator('.pick-target').click();
+  const pickerRows = page.locator('dialog.picker .picker-row');
+  check('the target is chosen from the others of its kind, with their pictures', (await pickerRows.count()) === buttons.length - 1 && (await page.locator('dialog.picker .picker-row img').count()) > 0);
+  await page.locator('dialog.picker input').fill(targetId);
+  await page.keyboard.press('Enter');
+  check('a valid merge target shows no problem', (await card(mergeId).locator('.problem').isHidden()) && (await card(mergeId).locator('.merge-chosen').textContent()).includes(targetId));
+  check('the chooser closes and hands the keyboard back to the card', !(await page.locator('dialog.picker').evaluate((d) => d.open)) && (await page.evaluate(() => document.activeElement.className)).includes('pick-target'));
+  const retireId = inventory.items.find((i) => i.kind !== 'Button' && i.kind !== 'Screen' && i.id !== missing.id).id;
+  await card(retireId).focus();
+  await page.keyboard.press('4');
+  await card(retireId).locator('.retire').click();
+  await saved();
+  const retired = (await disk()).items[retireId];
+  check('retiring is said in so many words, on the page and on disk', retired.action === 'merge' && retired.mergeInto === '' && retired.retire === true && /nothing replaces it/.test(await card(retireId).locator('.merge-chosen').textContent()) && (await card(retireId).locator('.problem').isHidden()));
+  check('the closing panel lists what is retired', new RegExp(`Retired with nothing replacing it[^]*${retireId}`).test(await finishText()));
+  await card(retireId).focus();
+  await page.keyboard.press('0');
+  await saved();
+  check('taking the answer back takes the retirement back too', !(await disk()).items[retireId]);
+  await page.keyboard.press('4');
+  check('so choosing "merge / retire" again starts from nothing', /Choose what it merges into/.test(await card(retireId).locator('.problem').textContent()) && /Not chosen yet/.test(await card(retireId).locator('.merge-chosen').textContent()));
+  await page.keyboard.press('0');
   await card(targetId).focus();
   await page.keyboard.press('5');
-  await card(mergeId).locator('.card-form input.field').fill('');
-  await card(mergeId).locator('.card-form input.field').fill(targetId);
-  check('merging into an exception is flagged', /Choose a target that stays/.test(await card(mergeId).locator('.problem').innerText()));
+  check('merging into an exception is flagged at once on the card that points there', await card(mergeId).locator('.problem').isVisible() && /Choose a target that stays/.test(await card(mergeId).locator('.problem').textContent()));
   await card(targetId).focus();
   await page.keyboard.press('0');
+  check('and the warning goes when the target is free again', await card(mergeId).locator('.problem').isHidden());
 
   // Bulk approve and undo.
   const colorGroup = page.locator('#g-token-color');
+  // Colors nobody can tell apart.
+  // The sample app has two blues one step apart: whichever is used less is the twin of the other.
+  const twoBlues = inventory.tokens.color.filter((c) => ['#2563eb', '#2463eb'].includes(c.value));
+  const twinTexts = await Promise.all(twoBlues.map((c) => card(c.id).textContent()));
+  const twinAt = twinTexts.findIndex((text) => /Hardly distinguishable from color-\d+/.test(text));
+  const nearBlue = twoBlues[twinAt] || twoBlues[0];
+  const leaderId = twoBlues[1 - Math.max(twinAt, 0)].id;
+  check('a color hardly distinguishable from a more used one is shown as its twin', twinAt !== -1 && twinTexts[twinAt].includes(`Hardly distinguishable from ${leaderId}`), twinTexts.map((x) => x.slice(0, 80)).join(' | '));
+  check('the group offers to merge all such twins at once', /Merge \d+ near-identical colors/.test(await colorGroup.locator('.group-head .bulk-twins').innerText()));
+  await card(leaderId).locator('.twins .btn').click();
+  check('one click merges the twins into their leader', (await card(nearBlue.id).getAttribute('data-action')) === 'merge' && (await card(nearBlue.id).locator('.merge-chosen').textContent()).includes(leaderId));
+  check('the leader itself is left for the user to decide', (await card(leaderId).getAttribute('data-action')) === 'none' && (await card(leaderId).locator('.twins').isHidden()));
+  await page.locator('.toast .link').click();
+  check('and the merge can be undone', (await card(nearBlue.id).getAttribute('data-action')) === 'none' && (await card(leaderId).locator('.twins').isVisible()));
+
   const before = await colorGroup.locator('.card:not([data-action=none])').count();
-  await colorGroup.locator('.group-head .btn').click();
+  await colorGroup.locator('.group-head .bulk-suggestions').click();
   const after = await colorGroup.locator('.card:not([data-action=none])').count();
   check('"take all suggestions" fills only the undecided ones', after > before);
   await page.locator('.toast .link').click();
   check('undo puts them back', (await colorGroup.locator('.card:not([data-action=none])').count()) === before);
-  await colorGroup.locator('.group-head .btn').click();
+  await colorGroup.locator('.group-head .bulk-suggestions').click();
 
   // Filter.
   await page.locator('.filter .chip', { hasText: 'Redesign' }).click();
   check('the filter narrows the list', (await page.locator('.card:visible').count()) === 1);
   await page.locator('.filter .chip', { hasText: 'All' }).click();
+  await page.locator('input.search').fill('no-such-thing');
+  check('a search that finds nothing says so', (await page.locator('.filter-none').isVisible()) && (await page.locator('.card:visible').count()) === 0);
+  await page.locator('.filter-none .btn').click();
+  check('and one click shows everything again', (await page.locator('.card:visible').count()) > 50 && (await page.locator('input.search').inputValue()) === '' && (await page.locator('.filter-none').isHidden()));
 
   // An item without a picture accepts one from the user.
   await card(missing.id).locator('.attach-add button').click({ trial: true });
   check('an uncaptured item shows why and offers to take a picture', /No picture/.test(await card(missing.id).innerText()));
   await card(missing.id).locator('input[type=file]').setInputFiles({ name: 'by-hand.png', mimeType: 'image/png', buffer: await fs.readFile(path.join(root, shot.element)) });
   await card(missing.id).locator('.attach-item').waitFor();
+  await card(redesignId).locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a picture') });
+  check(
+    'a file that is not a picture is refused with a message',
+    Boolean(await until(async () => /could not be added/.test((await page.locator('.toast').allInnerTexts()).join(' ')), 4000)) && (await card(redesignId).locator('.attach-item').count()) === 1,
+  );
 
   await saved();
   await page.reload();
@@ -329,6 +411,15 @@ try {
   check('taking pictures in twice adds nothing', /No new pictures/.test(run('inventory.mjs', ['captures', '--root', root])));
   const statusOut = run('status.mjs', ['--root', root]);
   check('status shows where things stand', /Stage 1 of 8: discover/.test(statusOut) && /Inventory round 1/.test(statusOut) && /Saving: local server, running/.test(statusOut) && /redesign 1/.test(statusOut), statusOut);
+
+  // Stage 5 bookkeeping, on what has been sorted so far.
+  const worklistOut = run('design.mjs', ['draft', '--root', root]);
+  const designList = await readJson(path.join(root, 'design', 'worklist.json'));
+  const listedIds = [...Object.values(designList.values).flat(), ...designList.parts].flatMap((r) => [r.id, ...r.replaces.map((x) => x.id)])
+    .concat([...designList.exceptions.values, ...designList.exceptions.parts, ...designList.retired.values, ...designList.retired.parts, ...designList.notSettled].map((x) => x.id));
+  const everyId = [...Object.values(inventory.tokens).flat(), ...inventory.items].map((e) => e.id);
+  check('the stage 5 worklist holds every inventory entry exactly once', listedIds.length === everyId.length && new Set(listedIds).size === everyId.length && /What the decisions come to/.test(worklistOut), `${listedIds.length} listed, ${everyId.length} in the inventory`);
+  check('a part that stays lists the sorted values its look is made of', designList.parts.length > 0 && designList.parts.every((p) => p.id && Array.isArray(p.replaces)) && designList.parts.some((p) => (p.look || []).some((v) => /^color-\d+$/.test(v.id))));
 
   section('Editing from two sides');
   const { updateDoc } = await import(pathToFileURL(path.join(scripts, 'lib', 'docs.mjs')).href);
@@ -458,6 +549,8 @@ try {
   check('behavior changes are labeled', /Changes how it works/.test(await item.locator('.option[data-option="C"]').innerText()));
   check('noted preferences are visible', /No heavy shadows/.test(await page.locator('.intro details').innerHTML()));
   check('no answer is preselected', (await item.locator('.verdicts .is-on').count()) === 0);
+  check('progress counts the open items', /0 of 1 answered/.test(await page.locator('.progress-text').innerText()), await page.locator('.progress-text').innerText());
+  check('the end of the proposals page names what is unanswered and what to do next', /1 without an answer/.test(await page.locator('#finish').innerText()) && /tell the AI/.test(await page.locator('#finish').innerText()));
 
   const feedback = () => readJson(path.join(root, 'feedback.json'));
   await item.locator('.verdicts .choice', { hasText: 'Revise this one' }).click();
@@ -499,7 +592,11 @@ try {
   await replaced.scrollIntoViewIfNeeded();
   check('a replaced screen is shown before and after', (await replaced.locator('.compare figure').count()) === 2 && /Orders: shared buttons/.test(await replaced.locator('.item-head').innerText()));
   check('both pictures load', await until(() => replaced.locator('.compare img').evaluateAll((imgs) => imgs.length === 2 && imgs.every((img) => img.complete && img.naturalWidth > 0))));
-  await replaced.locator('.verdicts .choice', { hasText: 'Decide on this' }).click();
+  const answers = (await replaced.locator('.verdicts .choice').allInnerTexts()).join(' | ');
+  check('a before/after check is answered in its own words', /Approve this change/.test(answers) && /Needs fixing/.test(answers) && /Undo this change/.test(answers) && !/None of these/.test(answers), answers);
+  check('with one pair there is nothing to pick', (await replaced.locator('.option .btn', { hasText: 'Pick this one' }).count()) === 0);
+  check('the list at the side names an item by its title', /Orders: shared buttons/.test(await page.locator('#rail a[href="#p-replace-orders"]').innerText()));
+  await replaced.locator('.verdicts .choice', { hasText: 'Approve this change' }).click();
   await saved();
   fb = await feedback();
   check('approving a single proposal needs no extra pick', fb.items['replace-orders'].verdict === 'approve' && fb.items['replace-orders'].option === 'A');
@@ -626,6 +723,7 @@ try {
   check('IDs stay the same from round to round', inventory2.round === 2 && inventory2.items.find((i) => i.id === primaryId)?.name === 'Primary button' && inventory2.items.find((i) => i.id === redesignId)?.name === 'Primary button (legacy)');
   check('curation carries over (kinds, names, suggestions)', inventory2.items.filter((i) => i.kind === 'Card').length >= 1 && inventory2.items.find((i) => i.id === legacyId).suggestion?.mergeInto === primaryId);
   check('decisions carry over', after2.items[primaryId].action === 'adopt' && after2.items[redesignId].action === 'redesign' && after2.inventoryRound === 2);
+  check('a folded look is counted for its part again after a new scan', inventory2.items.find((i) => i.id === primaryId).renderedCount === primary.renderedCount + disabledPrimary.renderedCount, String(inventory2.items.find((i) => i.id === primaryId).renderedCount));
   check('only the item whose look changed goes back to undecided', after2.items[exportId].action === null && after2.needsReview[exportId]?.previous.action === 'exception' && Object.keys(after2.needsReview).length === 1, applyOut);
   const usedNumbers = inventory2.items.map((i) => i.id);
   check('no ID is used twice', new Set(usedNumbers).size === usedNumbers.length);

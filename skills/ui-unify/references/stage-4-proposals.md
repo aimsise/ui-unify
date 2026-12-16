@@ -17,6 +17,8 @@ Proposals have to match colors and type that are only made final in stage 5. To 
 - **Direction "keep"**: derive provisional tokens from the values the user adopted and use them in every mock-up. Stage 5 makes them final.
 - **Direction "renew"**: first propose three overall looks (colors, type, corner radius, density) under `direction`, shown on a few of the app's real parts. Repeat until one is chosen. Only then make proposals for parts, using the chosen look.
 
+Under either direction, where the user's request for an item asks for a value outside those (a larger corner, a lighter shadow), the request wins for that item: use it, and say in the round's `note` that the value is new and will be settled in stage 5.
+
 ## Making a round
 
 For each item, three options that differ **in direction**, not three shades of the same idea. Change the structure, the density, where the emphasis sits. Three is the number people can compare and still criticise honestly.
@@ -31,6 +33,7 @@ Each option is one self-contained HTML file:
 
 - Everything inline: styles and scripts in the file, images as data URLs. The page shows mock-ups in a sandbox with no network access, so an external stylesheet, font or image will not load.
 - It must be operable where that matters: hover and focus states, a dialog that opens and closes, a field that shows its error.
+- The page shows each option in a frame about 240 to 330 px wide and 300 px tall, and at full size after "Enlarge". Make the mock-up readable in both: let it shrink to the frame, or lay it out so that the part itself is what the small frame shows.
 - Use real text from the app, in the app's language, at realistic lengths. Show the part at a believable size and in a bit of surrounding context.
 - Follow everything in `preferences.md`.
 - Do not copy another product's screen or logo, even if the user's reference picture shows one. Take the layout idea, not the artwork.
@@ -59,7 +62,9 @@ Then describe the round in `proposals.json` (see `data-formats.md`):
 
 - `summary`: one line in the user's language saying what makes this option different.
 - `behaviorChange`: `true` when the way it is operated changes (a dialog becomes a side panel), not only the look. Such a change is replaced as its own piece of work in stage 7, and the page labels it.
-- `affectedScreens`: how many screens use the item, from the inventory.
+- `affectedScreens`: how many screens use the item, from the inventory. Count the screens of everything merged into the item as well: the chosen design replaces those too.
+
+The page shows the item's own picture as the current design. When other looks were merged into the item, show their cases in the mock-up too (both dialogs the new dialog replaces), and say in the round's `note` what it stands in for.
 
 Build and hand over:
 
@@ -69,7 +74,7 @@ node <skill>/scripts/build-proposals.mjs
 node <skill>/scripts/serve.mjs                           (if it is not running)
 ```
 
-Tell the user, using the names the page shows (`assets/locales/<language>.json`, `verdict.*`): each item shows the current design beside the proposals; "Enlarge" flips between them at full size; under each item they answer and can add a comment and pictures; nothing is final until they choose "Decide on this".
+Tell the user, using the names the page shows (`assets/locales/<language>.json`, `verdict.*`): each item shows the current design beside the proposals; "Enlarge" flips between them at full size; under each item they answer and can add a comment and pictures; nothing is final until they choose "Decide on this". The end of the page lists what is still unanswered and says to tell you when they are done.
 
 ## Handling the answers
 

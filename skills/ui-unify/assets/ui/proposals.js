@@ -41,6 +41,14 @@
     });
   }
 
+  /** A finished change shown as before and after: there is one thing to approve, not several to choose from. */
+  const isCompare = (id) => latestOf(id).options.some((o) => o.after);
+  /** The words for an answer: a before/after check is answered in its own words, stored under the same names. */
+  const verdictText = (id, verdict, suffix = '') => {
+    const own = `verdict.${verdict}.compare${suffix}`;
+    return isCompare(id) && t(own) !== own ? t(own) : t(`verdict.${verdict}${suffix}`);
+  };
+
   function titleOf(id) {
     const proposal = proposalOf(id);
     if (proposal.title) return proposal.title;
@@ -88,9 +96,10 @@
         h(
           'div',
           { class: 'option-body' },
-          h('div', { class: 'option-title' }, h('span', { class: 'option-name', text: option.id }), h('span', { class: 'tags' }, tags)),
+          h('div', { class: 'option-title' }, h('span', { class: 'option-name', text: context.single ? '' : option.id }), h('span', { class: 'tags' }, tags)),
           h('p', { text: option.summary || '' }),
-          h('div', { class: 'attach-add' }, h('button', { type: 'button', class: 'btn', text: context.earlier ? t('option.back') : t('option.pick'), on: { click: pick } })),
+          // One pair on the table: the answer below is about it, so there is nothing to pick.
+          context.single ? null : h('div', { class: 'attach-add' }, h('button', { type: 'button', class: 'btn', text: context.earlier ? t('option.back') : t('option.pick'), on: { click: pick } })),
         ),
       );
     }
@@ -173,7 +182,7 @@
             const box = h('div', { class: 'round' }, h('h3', { text: t('round.n', { n: round.round }) }));
             if (round.feedback) {
               box.append(
-                h('p', { class: 'hint', text: `${t('round.answer')} ${t(`verdict.${round.feedback.verdict}`)}${round.feedback.option ? ` (${round.feedback.option})` : ''}${round.feedback.comment ? `: ${round.feedback.comment}` : ''}` }),
+                h('p', { class: 'hint', text: `${t('round.answer')} ${verdictText(id, round.feedback.verdict)}${round.feedback.option ? ` (${round.feedback.option})` : ''}${round.feedback.comment ? `: ${round.feedback.comment}` : ''}` }),
               );
             }
             return box;
@@ -213,7 +222,7 @@
             )
           : null,
         ...latest.options.map((o) => {
-          const card = optionCard(id, latest, o, { earlier: false, slides: slides(latest) });
+          const card = optionCard(id, latest, o, { earlier: false, slides: slides(latest), single: latest.options.length === 1 });
           if (answer && answer.option === o.id && !answer.optionRound) card.classList.add('is-picked');
           return card;
         }),
@@ -231,14 +240,15 @@
         h(
           'div',
           { class: 'verdicts', role: 'group', 'aria-label': t('verdict.title') },
-          VERDICTS.map((verdict) =>
+          // "None of these" has no meaning for a single before/after pair; it stays visible only if it was chosen earlier.
+          VERDICTS.filter((verdict) => !(verdict === 'reject_all' && isCompare(id) && answer.verdict !== 'reject_all')).map((verdict) =>
             h(
               'button',
               {
                 type: 'button',
                 class: `choice tone-${verdict}${answer.verdict === verdict ? ' is-on' : ''}`,
                 'aria-pressed': answer.verdict === verdict ? 'true' : 'false',
-                title: t(`verdict.${verdict}.help`),
+                title: verdictText(id, verdict, '.help'),
                 on: {
                   click: () => {
                     edit(id, (a) => {
@@ -251,11 +261,11 @@
                   },
                 },
               },
-              t(`verdict.${verdict}`),
+              verdictText(id, verdict),
             ),
           ),
         ),
-        answer.verdict ? h('p', { class: 'hint', text: t(`verdict.${answer.verdict}.help`) }) : null,
+        answer.verdict ? h('p', { class: 'hint', text: verdictText(id, answer.verdict, '.help') }) : null,
         needsOption
           ? h(
               'div',
@@ -289,7 +299,8 @@
               h('textarea', {
                 class: 'field',
                 rows: '3',
-                placeholder: t(`comment.${commentKey}.placeholder`),
+                // A finished change is commented on in other terms than a choice between proposals.
+                placeholder: isCompare(id) && t(`comment.${commentKey}.compare.placeholder`) !== `comment.${commentKey}.compare.placeholder` ? t(`comment.${commentKey}.compare.placeholder`) : t(`comment.${commentKey}.placeholder`),
                 value: answer.comment || '',
                 on: { input: (event) => edit(id, (a) => (a.comment = event.target.value)) },
               }),
@@ -337,22 +348,36 @@
 
   function refreshSummary() {
     const counts = Object.fromEntries(VERDICTS.map((v) => [v, 0]));
-    let answered = 0;
+    const waiting = []; // open items without an answer
+    const unpicked = []; // an answer that needs a proposal named, and none is
     for (const id of ids) {
       const answer = answerOf(id);
       const mark = summary.rail.get(id);
       if (answer && answer.verdict) {
         counts[answer.verdict]++;
-        answered++;
-        mark.count.textContent = t(`verdict.${answer.verdict}`);
+        mark.count.textContent = verdictText(id, answer.verdict);
+        if (NEEDS_OPTION.has(answer.verdict) && !answer.option) unpicked.push(id);
       } else {
         mark.count.textContent = isClosed(id) ? t('status.closed') : '';
+        if (!isClosed(id)) waiting.push(id);
       }
     }
-    const open = ids.filter((id) => !isClosed(id)).length;
+    const open = ids.filter((id) => !isClosed(id));
+    const closed = ids.length - open.length;
     put(summary.meterSlot, meter(VERDICTS.map((v) => ({ tone: v, count: counts[v], label: t(`verdict.${v}`) })), ids.length));
-    summary.text.textContent = t('proposals.progress', { done: answered, total: ids.length, open });
+    summary.text.textContent = t('proposals.progress', { done: open.length - waiting.length, open: open.length }) + (closed ? ` ${t('proposals.progress.closed', { n: closed })}` : '');
+    if (finish) {
+      const links = (list) => list.map((id) => h('a', { class: 'chip', href: `#p-${id}`, text: titleOf(id) || id }));
+      put(
+        finish,
+        h('h2', { text: t('finish.title') }),
+        waiting.length ? h('p', { class: 'similar' }, h('span', { text: t('finish.unanswered', { n: waiting.length }) }), ...links(waiting)) : open.length ? h('p', { text: t('finish.allAnswered') }) : null,
+        unpicked.length ? h('p', { class: 'similar' }, h('span', { text: t('finish.unpicked', { n: unpicked.length }) }), ...links(unpicked)) : null,
+        h('p', { class: 'finish-next', text: sync.mode === 'server' ? t('finish.tell.feedback') : t('finish.tell.file.feedback') }),
+      );
+    }
   }
+  let finish = null;
 
   async function start() {
     const staleBanner = h('p', { class: 'notice notice-strong', hidden: true }, h('span', { text: t('stale') }), h('button', { type: 'button', class: 'link', text: t('reload'), on: { click: () => location.reload() } }));
@@ -404,7 +429,12 @@
       main.append(built.node);
       const count = h('span', { class: 'rail-count' });
       summary.rail.set(id, { count });
-      rail.append(h('a', { href: `#p-${id}` }, h('span', { text: id }), count));
+      // People know the thing by its name; the ID stays on the item itself.
+      rail.append(h('a', { href: `#p-${id}`, title: id }, h('span', { text: titleOf(id) || id }), count));
+    }
+    if (ids.length) {
+      finish = h('section', { class: 'panel', id: 'finish' });
+      main.append(finish);
     }
     rail.append(h('p', { class: 'rail-heading', text: t('rail.more') }), h('a', { href: 'review.html', text: t('review.title') }));
     refreshSummary();

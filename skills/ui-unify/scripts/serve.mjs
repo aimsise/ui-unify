@@ -10,7 +10,7 @@ import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { ASSETS_DIR, exists, fail, isInside, nowIso, parseArgs, readJson, resolveRoot, sha256, writeFileAtomic, writeJson } from './lib/common.mjs';
-import { DOCS } from './lib/docs.mjs';
+import { DOCS, emptyDoc } from './lib/docs.mjs';
 import { PAGES, renderPage } from './lib/render.mjs';
 
 const HELP = `Usage: node serve.mjs [--root <dir>] [--port <n>] [--open]
@@ -170,7 +170,7 @@ async function readDocWithEtag(name) {
     const bytes = await fs.readFile(file);
     return { doc: JSON.parse(bytes.toString('utf8')), etag: `"${sha256(bytes).slice(0, 32)}"` };
   } catch (err) {
-    if (err.code === 'ENOENT') return { doc: spec.empty(), etag: '"none"' };
+    if (err.code === 'ENOENT') return { doc: await emptyDoc(root, name), etag: '"none"' };
     throw err;
   }
 }

@@ -54,6 +54,13 @@ const usage = (entry) => entry.usageCount ?? entry.renderedCount ?? 0;
 const sameTarget = (a, b) =>
   Boolean(a.capture?.selector) && a.capture.selector === b.capture?.selector && a.capture.screen === b.capture?.screen;
 const isSet = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
+const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+
+/** What was seen of a folded look counts for the item it was folded into. */
+function addSightings(parent, renderedCount, urls) {
+  if (typeof renderedCount === 'number') parent.renderedCount = (parent.renderedCount || 0) + renderedCount;
+  parent.urls = union(parent.urls, urls);
+}
 
 // ---- draft -----------------------------------------------------------------------
 
@@ -63,8 +70,9 @@ async function draft() {
   const prev = await readJson(file('inventory.json'), null);
   const screenUrl = new Map(scan.screens.map((s) => [s.id, s.url]));
   const ignored = new Set(args.all ? [] : prev?.ignoredHashes || []);
-  // Looks that were folded into another item as one of its states.
-  const folded = new Set((prev?.items || []).flatMap((item) => item.variantHashes || []));
+  // Looks that were folded into another item as one of its states, and the item that holds each.
+  const foldedInto = new Map((prev?.items || []).flatMap((item) => (item.variantHashes || []).map((hash) => [hash, item.id])));
+  const foldedSeen = [];
 
   const prevTokens = new Map();
   for (const group of TOKEN_GROUPS) {
@@ -129,9 +137,10 @@ async function draft() {
       items.push(fromPrev(known, cluster, 'known'));
       continue;
     }
-    if (ignored.has(cluster.styleHash) || folded.has(cluster.styleHash)) {
+    if (ignored.has(cluster.styleHash) || foldedInto.has(cluster.styleHash)) {
       skipped++;
       skippedKeys.push(cluster.key);
+      if (foldedInto.has(cluster.styleHash)) foldedSeen.push(cluster);
       continue;
     }
     // Same place on the same screen as a known item whose look no longer matches: it changed.
@@ -159,6 +168,11 @@ async function draft() {
       suggestion: null,
       hints: hintsOf(cluster, 'new'),
     });
+  }
+  // The count of an item found again starts over from its own group; put back what its folded looks add.
+  for (const cluster of foldedSeen) {
+    const owner = items.find((item) => item.id === foldedInto.get(cluster.styleHash));
+    if (owner) addSightings(owner, cluster.renderedCount, urlsOf(cluster));
   }
   // Items from the last round that the scan did not find by look or by place.
   for (const item of prev?.items || []) {
@@ -498,7 +512,8 @@ async function curate() {
   for (const [key, fields] of Object.entries(plan.set || {})) {
     const item = find(key);
     if (!item) {
-      missing.push(`set: ${key}`);
+      // Folded or dropped by an earlier run of the same file: nothing left to change, and nothing to report.
+      if (!(key in done.folded) && !done.dropped.includes(key)) missing.push(`set: ${key}`);
       continue;
     }
     const { id, draftKey, hints, ...allowed } = fields;
@@ -516,7 +531,15 @@ async function curate() {
       missing.push(`fold into: ${parentKey}`);
       continue;
     }
-    parent.variantHashes = [...new Set([...(parent.variantHashes || []), ...(state.variantHashes || []), ...(state.styleHash ? [state.styleHash] : [])])];
+    parent.variantHashes = union(parent.variantHashes, [...(state.variantHashes || []), ...(state.styleHash ? [state.styleHash] : [])]);
+    // The folded group is still on the screens: its sightings and places move to the parent.
+    addSightings(parent, state.renderedCount, state.urls);
+    parent.files = union(parent.files, state.files);
+    // The count from the code is not added up: it is set by hand, and a second run could not repeat the sum.
+    for (const key of ['tags', 'classes']) {
+      if (!parent.hints?.[key] || !state.hints?.[key]) continue;
+      for (const [name, n] of Object.entries(state.hints[key])) parent.hints[key][name] = (parent.hints[key][name] || 0) + n;
+    }
     draftDoc.items = draftDoc.items.filter((item) => item !== state);
     done.folded[stateKey] = parentKey;
     counts.folded++;

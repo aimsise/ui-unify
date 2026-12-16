@@ -68,7 +68,7 @@ States: one **disabled** button: `button.btn.btn-primary[disabled]` "Send invoic
 | Textarea `.memo` (monospace 13px, #94a3b8, radius 0, padding 10px 15px 14px) | 0 | 0 | 0 | 1 | 0 | 0 | 0 | **1** | - |
 | Textarea, unclassed with inline style | 0 | 0 | 0 | 0 | 0 | 1 | 0 | **1** | - |
 | Textarea `.form-control` with inline height:auto (overlay only) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | **0** | 1 |
-| Checkbox, native, no class | 0 | 0 | 0 | 1 | 3 | 4 | 0 | **8** | - |
+| Checkbox, native, no class (visible ones; the three invisible inputs inside `.switch` belong to the toggle below) | 0 | 0 | 0 | 1 | 3 | 1 | 0 | **5** | - |
 | Radio, native | 0 | 0 | 0 | 3 | 0 | 0 | 0 | **3** | - |
 | Toggle `.switch` (40x22 pill, checked #2563eb) | 0 | 0 | 0 | 0 | 0 | 3 | 0 | **3** | - |
 | Toggle `.tgl` (36x18 square-ish, r3, checked #15803d) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | **2** | - |

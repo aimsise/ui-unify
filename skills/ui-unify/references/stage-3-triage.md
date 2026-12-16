@@ -11,10 +11,10 @@ Keep it to what they see and do. For example:
 > - **Adopt**: make it the shared one as it is
 > - **Adjust**: make it shared after small changes (say what, or paste a marked-up picture)
 > - **Redesign**: drop this look; I will show you three proposals
-> - **Merge / retire**: replace it with another one (type its ID), or leave the field empty to remove it
+> - **Merge / retire**: replace it with another one ("Choose a target" shows the candidates with their pictures, look-alikes first), or press "Retire it" to remove it
 > - **Exception**: leave it alone, outside the shared set
 >
-> My suggestion is shown under each picture; "Take all suggestions" accepts them for a whole group. Click a picture to enlarge it and see it on its screen. You can paste pictures into any request box. It saves as you go. You do not have to finish in one sitting or decide everything: tell me when you want me to continue with what is decided.
+> My suggestion is shown under each picture; "Take all suggestions" accepts them for a whole group. Colors that can hardly be told apart are marked as twins of the most used one, and one button merges them into it. Click a picture to enlarge it and see it on its screen. You can paste pictures into any request box. It saves as you go. The end of the page lists what is still open. You do not have to finish in one sitting or decide everything: tell me when you want me to continue with what is decided.
 
 Use the names the page itself shows, in its language: they are in `assets/locales/<language>.json` under `action.*`. A button the user cannot find by the name you gave is a wasted message.
 
@@ -49,6 +49,7 @@ A taste in a note or a request that reaches beyond its own item ("lighter shadow
 - merge target that does not exist, or is a different kind of thing;
 - "adjust" with nothing said about what to change;
 - "redesign" with no request and "leave it to the AI" not ticked;
+- "merge / retire" with neither a target nor a retirement (ask which was meant);
 - retired while still in use (what replaces it is asked in stage 5);
 - the overall direction not chosen.
 

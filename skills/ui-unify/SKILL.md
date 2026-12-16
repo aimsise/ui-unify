@@ -107,6 +107,8 @@ Run them from the project root as `node <this folder>/scripts/<name>.mjs`. Each 
 | `serve.mjs` | Local server: the pages save straight into the workspace |
 | `import.mjs` | Takes in a file exported from a page that was opened without the server |
 | `snapshot.mjs` | Keeps a numbered copy of the current files under `history/` |
+| `design.mjs draft` | Follows every merge to its end: what stays, what each kept thing stands in for, with counts; writes `design/worklist.json` |
+| `design.mjs map` | Writes `design/migration.json` from the token names you gave, and checks that no value or part is left out |
 | `capture.mjs pages` | Picture of the whole page per screen (after its steps), tagged for before/after comparison |
 | `tokens-to-css.mjs` | Design tokens file to CSS custom properties; `--contrast` checks color pairs |
 

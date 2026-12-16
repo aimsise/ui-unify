@@ -229,6 +229,15 @@ test('status reports contradictions', async () => {
     assert.equal(oddJson.decisions.tally.undecided, 2);
     assert.deepEqual(oddJson.decisions.undecided, ['button-02', 'button-05']);
     assert.ok(!/Notes from earlier sessions/.test(odd));
+
+    // "Merge / retire" with neither a target nor the word is asked about; a stated retirement of something in use is another question.
+    doc.items['button-05'] = { action: 'merge', mergeInto: '' };
+    doc.items['button-04'] = { action: 'merge', mergeInto: '', retire: true };
+    await writeJson(path.join(root, 'decisions.json'), doc);
+    const half = run('status.mjs', ['--root', root]);
+    assert.match(half, /button-05: "merge \/ retire" with neither a target nor "retire": true/);
+    assert.match(half, /button-04: retired while still in use/);
+    assert.ok(!/button-04: "merge \/ retire" with neither/.test(half) && !/button-05: retired while still in use/.test(half));
     run('status.mjs', ['--root', root, '--note', 'No test account can reach the admin screen; the user said to go on without it.']);
     run('status.mjs', ['--root', root, '--set-stage', '5', '--next', 'Propose tokens.']);
     const resumed = run('status.mjs', ['--root', root]);
@@ -238,6 +247,110 @@ test('status reports contradictions', async () => {
     const state = await readJson(path.join(root, 'state.json'));
     assert.equal(state.stageName, 'design');
     assert.equal(state.next, 'Propose tokens.');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('the stage 5 worklist follows every merge to its end, and the map leaves nothing out', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    const color = (id, value, renderedCount) => ({ id, value, renderedCount });
+    await writeJson(path.join(root, 'inventory.json'), {
+      version: 1, round: 2,
+      tokens: {
+        color: [color('color-01', '#111111', 10), color('color-02', '#121212', 3), color('color-03', '#131313', 1), color('color-04', '#ff0000', 2), color('color-05', '#00ff00', 1), color('color-06', '#0000ff', 1)],
+        type: [{ id: 'type-01', property: 'font-size', value: '13px', renderedCount: 5 }, { id: 'type-02', property: 'font-size', value: '14px', renderedCount: 9 }],
+        spacing: [], radius: [], shadow: [],
+      },
+      items: [
+        { id: 'button-01', kind: 'Button', name: 'Primary', styleHash: 'aaa', renderedCount: 6, urls: ['/', '/orders'] },
+        { id: 'button-02', kind: 'Button', name: 'Primary, old', styleHash: 'bbb', renderedCount: 2, urls: ['/old'] },
+        { id: 'card-01', kind: 'Card', name: 'Landing hero', styleHash: 'ccc', renderedCount: 1, urls: ['/landing'] },
+        { id: 'card-02', kind: 'Card', name: 'Plain card', styleHash: 'ddd', renderedCount: 4, urls: ['/'] },
+        { id: 'link-01', kind: 'Link', name: 'Old link', styleHash: 'eee', renderedCount: 1, urls: ['/old'] },
+      ],
+    });
+    const style = { color: '#121212', background: '#111111', borderTop: '1px solid #ff0000', borderRight: 'none', borderBottom: '1px solid #ff0000', borderLeft: 'none', fontFamily: 'x', fontSize: '13px', fontWeight: '600', lineHeight: '18px', letterSpacing: 'normal', textTransform: 'none', padding: '4px 8px 4px 8px', radius: '4px', shadow: 'none', opacity: '1' };
+    await writeJson(path.join(root, 'scan.json'), { version: 1, clusters: [{ styleHash: 'aaa', style }, { styleHash: 'ccc', style }] });
+    await writeJson(path.join(root, 'decisions.json'), {
+      version: 1, revision: 9, direction: 'keep',
+      items: {
+        'color-01': { action: 'adopt' },
+        'color-02': { action: 'merge', mergeInto: 'color-01' },
+        'color-03': { action: 'merge', mergeInto: 'color-02' },
+        'color-04': { action: 'exception' },
+        'color-05': { action: 'merge', mergeInto: '', retire: true },
+        'color-06': { action: 'merge', mergeInto: '' },
+        'type-01': { action: 'merge', mergeInto: 'type-02' },
+        'type-02': { action: 'adjust', note: 'one step up' },
+        'button-01': { action: 'adopt' },
+        'button-02': { action: 'merge', mergeInto: 'button-01' },
+        'card-01': { action: 'exception', note: 'landing page only' },
+        'link-01': { action: 'merge', mergeInto: '', retire: true },
+      },
+      additions: [{ name: 'Empty state', request: 'for lists with no rows', references: [] }],
+    });
+
+    const drafted = run('design.mjs', ['draft', '--root', root]);
+    assert.match(drafted, /color: 6 become 1 \(2 merged into them, 1 exceptions, 1 retired, 1 not settled\)/);
+    assert.match(drafted, /parts: 5 become 1 \(1 merged into them, 1 exceptions, 1 retired, 1 not settled\)/);
+    const worklist = await readJson(path.join(root, 'design', 'worklist.json'));
+    assert.deepEqual(worklist.from, { inventoryRound: 2, decisionsRevision: 9, direction: 'keep' });
+    assert.equal(worklist.values.color.length, 1);
+    assert.deepEqual(worklist.values.color[0].replaces.map((r) => r.id), ['color-02', 'color-03'], 'a merge into something merged ends at the one that stays');
+    assert.equal(worklist.values.color[0].totalUses, 14);
+    assert.equal(worklist.values.type[0].said, 'one step up');
+    const button = worklist.parts[0];
+    assert.equal(button.id, 'button-01');
+    assert.equal(button.totalUses, 8);
+    assert.deepEqual(button.replaces[0].screens, ['/old']);
+    assert.ok(button.shifts.some((line) => /^color #121212 becomes #111111 \(color-02 was merged into color-01\)$/.test(line)), button.shifts.join(' | '));
+    assert.ok(button.shifts.some((line) => /^font-size 13px becomes 14px \(type-01 was merged into type-02\)$/.test(line)));
+    assert.ok(button.shifts.some((line) => /^border #ff0000 \(color-04\) was sorted as an exception/.test(line)));
+    assert.ok(!button.shifts.some((line) => /background/.test(line)), 'an adopted value that stays is no shift');
+    assert.deepEqual(button.unsorted, { fontWeight: '600', lineHeight: '18px', borderLines: ['1px solid'] });
+    assert.deepEqual(worklist.exceptions.parts[0].look.map((v) => v.id), ['color-02', 'color-01', 'color-04', 'type-01'], 'an exception lists the values it keeps as they are');
+    assert.match(worklist.notSettled.find((x) => x.id === 'color-06').why, /neither a target nor "retire"/);
+    assert.equal(worklist.notSettled.find((x) => x.id === 'card-02').why, 'no decision yet');
+    assert.equal(worklist.partsToAdd[0].name, 'Empty state');
+    const listed = [...Object.values(worklist.values).flat(), ...worklist.parts].flatMap((r) => [r.id, ...r.replaces.map((x) => x.id)])
+      .concat([...worklist.exceptions.values, ...worklist.exceptions.parts, ...worklist.retired.values, ...worklist.retired.parts, ...worklist.notSettled].map((x) => x.id));
+    assert.equal(listed.length, 13);
+    assert.equal(new Set(listed).size, 13, 'every entry of the inventory is in the worklist exactly once');
+
+    const namesFile = path.join(root, 'design', 'names.json');
+    assert.deepEqual(await readJson(namesFile), { tokens: { 'color-01': '', 'type-02': '' }, added: {} });
+    const unnamed = tryRun('design.mjs', ['map', '--root', root]);
+    assert.equal(unnamed.status, 1);
+    assert.match(unnamed.stdout, /kept values without a token name in names\.json \(2\): color-01, type-02/);
+    await assert.rejects(fs.access(path.join(root, 'design', 'migration.json')), 'no map is written while a name is missing');
+
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.nope' }, added: { color: { '#1f5ad6': 'color.ink' } } });
+    await writeJson(path.join(root, 'design', 'design.tokens.json'), {
+      color: { $type: 'color', ink: { $root: { $value: { colorSpace: 'srgb', components: [0.07, 0.07, 0.07], hex: '#111111' } }, soft: { $value: { colorSpace: 'srgb', components: [0.3, 0.3, 0.3], hex: '#4d4d4d' } } } },
+      type: { size: { body: { $type: 'dimension', $value: { value: 15, unit: 'px' } } } },
+    });
+    await fs.writeFile(path.join(root, 'design', 'parts.md'), '# Parts\n\n## Primary button\n\nReplaces: button-01 (6).\n');
+    const wrong = tryRun('design.mjs', ['map', '--root', root]);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stdout, /names that are not tokens in design\/design\.tokens\.json \(1\): type\.size\.nope/);
+    assert.match(wrong.stdout, /parts that design\/parts\.md does not name \(1\): button-02/);
+
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.body' }, added: { color: { '#1f5ad6': 'color.ink' } } });
+    await fs.writeFile(path.join(root, 'design', 'parts.md'), '# Parts\n\n## Primary button\n\nReplaces: button-01 (6), button-02 (2).\n');
+    const mapped = run('design.mjs', ['map', '--root', root]);
+    assert.match(mapped, /6 old values map to 2 tokens/);
+    assert.deepEqual(await readJson(path.join(root, 'design', 'migration.json')), {
+      color: { '#111111': 'color.ink', '#121212': 'color.ink', '#131313': 'color.ink', '#1f5ad6': 'color.ink' },
+      type: { '14px': 'type.size.body', '13px': 'type.size.body' },
+    });
+    assert.match(mapped, /Not in the map on purpose \(3\)/);
+
+    // A second draft keeps the names already given.
+    run('design.mjs', ['draft', '--root', root]);
+    assert.equal((await readJson(namesFile)).tokens['color-01'], 'color.ink');
+    assert.equal((await readJson(namesFile)).added.color['#1f5ad6'], 'color.ink');
   } finally {
     await cleanup();
   }

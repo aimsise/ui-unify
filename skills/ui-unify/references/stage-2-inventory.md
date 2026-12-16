@@ -109,7 +109,7 @@ node <skill>/scripts/inventory.mjs curate
    - A near-duplicate of something more used: merge into that one.
    - Used once, on a page that is meant to be special (a landing page): exception.
    - Sharing is worth it from about three uses with the same role. Below that, do not force it: a part used once or twice that shares its role with nothing else is an exception too, wherever it sits.
-   - Values: merge near-duplicate colors into the most used one; propose a small scale for sizes and spacing and merge the strays into the nearest step.
+   - Values: merge near-duplicate colors into the most used one (the page itself offers this in one click for colors closer than 2, so your suggestions matter most for the pairs between 2 and 5 and for anything that should not follow that rule); propose a small scale for sizes and spacing and merge the strays into the nearest step.
    - Suggest "redesign" only when the user has already said they want something new.
 
 For a large app, curate kind by kind (`list --kind Button`) and keep notes in `discovery.md`.

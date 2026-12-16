@@ -74,7 +74,7 @@ node <skill>/scripts/build-proposals.mjs
 node <skill>/scripts/serve.mjs                           (if it is not running)
 ```
 
-Tell the user, using the names the page shows (`assets/locales/<language>.json`, `verdict.*`): each item shows the current design beside the proposals; "Enlarge" flips between them at full size; under each item they answer and can add a comment and pictures; nothing is final until they choose "Decide on this".
+Tell the user, using the names the page shows (`assets/locales/<language>.json`, `verdict.*`): each item shows the current design beside the proposals; "Enlarge" flips between them at full size; under each item they answer and can add a comment and pictures; nothing is final until they choose "Decide on this". The end of the page lists what is still unanswered and says to tell you when they are done.
 
 ## Handling the answers
 

@@ -82,9 +82,9 @@ Then:
 node <skill>/scripts/capture.mjs install
 ```
 
-It ends with "Capture tool ready". When the browser is already in the machine's shared cache, nothing is downloaded.
+It ends with "Capture tool ready" and says whether a browser was downloaded just now or was already in the machine's shared cache. Tell the user which it was.
 
-Two ways to avoid the download: if the project already has Playwright installed, `capture.mjs` finds and uses it; or set `capture.channel` to an installed browser (`"chrome"` or `"msedge"`) before installing.
+The library is installed in the release line the scripts were checked against. Two ways to avoid the download: if the project already has Playwright installed, `capture.mjs` finds and uses it (in whatever version the project has; say so if pictures come out oddly); or set `capture.channel` to an installed browser (`"chrome"` or `"msedge"`) before installing.
 
 If they decline, or Node.js is not available, see `fallbacks.md`.
 

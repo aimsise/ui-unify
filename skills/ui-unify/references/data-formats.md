@@ -14,6 +14,7 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
 - [proposals.json](#proposalsjson)
 - [feedback.json](#feedbackjson)
 - [preferences.md](#preferencesmd)
+- [design/: worklist, names and the map](#design-worklist-names-and-the-map)
 - [Files exported by a page](#files-exported-by-a-page)
 
 ## Layout
@@ -36,7 +37,7 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
   proposals.html      the proposals page
   ui/                 scripts and styles for the two pages
   locales/            page text in languages that are not bundled
-  design/             drafts from stage 5
+  design/             drafts from stage 5: worklist.json and names.json (design.mjs), the tokens, parts.md, DESIGN.md, migration.json
   work/               throwaway helpers of your own
   proposals/          mock-ups, one folder per item, never deleted
   screenshots/        pictures from the app
@@ -51,6 +52,8 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
 |---|---|---|
 | `inventory.json`, `curation.json`, `proposals.json`, `config.json`, `state.json`, `preferences.md` | you | the pages only read them |
 | `decisions.json`, `feedback.json` | the pages | you may edit: raise `revision` by one |
+| `design/worklist.json`, `design/migration.json` | `design.mjs` | read them; do not edit, they are rewritten |
+| `design/names.json` | you | `design.mjs` adds new entries and keeps what you wrote |
 
 Keeping these apart is what lets an inventory be retaken without losing a single choice. A choice in the page never changes `inventory.json`.
 
@@ -235,7 +238,7 @@ IDs are `<kind in lowercase with hyphens>-<two digits>` and `color-`, `type-`, `
     "button-02": { "action": "adjust", "note": "Rounder corners", "references": [{ "file": "references/button-02-1.png", "note": "Like this" }] },
     "dialog-02": { "action": "redesign", "request": "A panel that slides in from the side", "auto": false,
       "urls": ["https://example.com/reference"], "references": [{ "file": "references/dialog-02-1.png", "note": "I like this spacing" }] },
-    "card-03": { "action": "merge", "mergeInto": "" },
+    "card-03": { "action": "merge", "mergeInto": "", "retire": true },
     "hero-01": { "action": "exception", "note": "Landing page only" }
   },
   "captures": [{ "itemId": "table-02", "file": "references/capture-table-02-1.png", "note": "" }],
@@ -248,7 +251,7 @@ IDs are `<kind in lowercase with hyphens>-<two digits>` and `color-`, `type-`, `
 - `inventoryRound`: the round of `inventory.json` these decisions are about. The first save takes it from the inventory; `inventory.mjs apply` raises it.
 - `direction`: `keep`, `renew` or `null` (not chosen).
 - `action`: `adopt`, `adjust`, `redesign`, `merge`, `exception` or `null` (undecided). An entry that is absent is undecided too.
-- `merge` with an empty `mergeInto` means retire.
+- `merge` with an empty `mergeInto` means retire. The page writes `retire: true` with it when the user presses "Retire it"; write it too when you record a retirement the user asked for in chat. An empty `mergeInto` without it is half an answer (they chose "Merge / retire" and went no further): the page marks it as something to fix and `status.mjs` lists it to ask about. A file from before this flag existed reads the same way, so its retirements come back as questions once.
 - `auto: true` on a redesign means "leave it to the AI".
 - Values (colors and so on) are sorted in the same `items` map by their ID.
 - `captures`: pictures the user supplied for items without one. `inventory.mjs captures` copies them into the inventory.
@@ -307,7 +310,7 @@ IDs are `<kind in lowercase with hyphens>-<two digits>` and `color-`, `type-`, `
 ```
 
 - `round`: the round that was on screen when they answered. An entry whose `round` is older than the latest round has been dealt with.
-- `verdict`: `approve` (decide on this), `revise` (rework this one), `reject_all` (none of these), `later`, `revert` (keep the current design).
+- `verdict`: `approve` (decide on this), `revise` (rework this one), `reject_all` (none of these), `later`, `revert` (keep the current design). A before/after item shows the same answers in other words (approve this change, needs fixing, undo this change) and does not offer `reject_all`; the stored names are the same.
 - `option`: which one, for `approve` and `revise`. `optionRound` is present only when they went back to an option from an earlier round.
 
 ## preferences.md
@@ -317,6 +320,53 @@ Plain notes, one per line, each with the date and the user's own words where pos
 ```markdown
 - 2026-01-01: No heavy shadows ("the shadow feels heavy" on dialog-02, round 1).
 ```
+
+## design/: worklist, names and the map
+
+`design.mjs draft` writes `design/worklist.json` from `inventory.json`, `decisions.json`, `proposals.json` and `scan.json`. Every entry of the inventory is in it exactly once:
+
+```json
+{
+  "from": { "inventoryRound": 1, "decisionsRevision": 12, "direction": "keep" },
+  "values": {
+    "color": [
+      { "id": "color-01", "value": "#2563eb", "uses": 13, "decision": "adopt", "roles": { "background": 9, "text": 4 },
+        "replaces": [{ "id": "color-14", "value": "#2463eb", "uses": 12 }], "totalUses": 25 }
+    ]
+  },
+  "parts": [
+    { "id": "button-05", "kind": "Button", "name": "Primary button", "uses": 6, "decision": "adjust", "said": "Rounder corners",
+      "replaces": [{ "id": "button-08", "kind": "Button", "name": "Primary, legacy", "uses": 2, "screens": ["/settings"] }], "totalUses": 8,
+      "screens": ["/", "/orders"], "files": [],
+      "look": [{ "property": "font-size", "value": "13px", "id": "type-05", "state": "kept", "becomes": "type-02" }],
+      "shifts": ["font-size 13px becomes 14px (type-05 was merged into type-02)"],
+      "unsorted": { "fontWeight": "600", "lineHeight": "18px", "borderLines": ["1px solid"] } }
+  ],
+  "exceptions": { "values": [], "parts": [] },
+  "retired": { "values": [], "parts": [] },
+  "notSettled": [{ "id": "color-31", "value": "#fef3c7", "uses": 1, "why": "no decision yet" }],
+  "partsToAdd": [{ "name": "Empty state", "request": "Shown when a list has no rows", "pictures": [] }]
+}
+```
+
+- `values` and `parts` hold what stays (sorted adopt, adjust or redesign). `replaces` is everything merged into it, with merges into merged things followed to their end; `totalUses` adds them up.
+- `said`: the user's note or request. `proposal` (on a part with proposals): its status and the decided option with its file. `leftToYou`: a redesign left to you. `pictures`: reference pictures to open.
+- `look`: the sorted values the part's look is made of, taken from the scan. `shifts`: what happens to those that do not simply stay, in words. `unsorted`: what the look also has that nobody sorted (weights, line heights, line widths). An exception part has `look` only: the values it keeps as they are.
+- `notSettled`: no decision, or a merge that ends nowhere (`why` says which).
+
+`design/names.json` is yours:
+
+```json
+{
+  "tokens": { "color-01": "color.blue.600", "type-02": "type.size.body" },
+  "added": { "color": { "#1f5ad6": "color.blue.700" } }
+}
+```
+
+- `tokens`: one line per kept value, by ID, with the name of its token. `draft` adds new kept values with an empty name and never changes a name you wrote.
+- `added`: values the scan could not count, which you found in the code, by group and value.
+
+`design.mjs map` writes `design/migration.json` from the two: every kept value, everything merged into it and every added value, by group, each mapped to its token name. It is the map stage 7 replaces by and stage 8 searches with.
 
 ## Files exported by a page
 

@@ -107,8 +107,10 @@ for (const [id, d] of Object.entries(decisions.items || {})) {
       else problems.push(`${id}: merges into ${d.mergeInto}, which itself merges into ${cursor}; point it at ${cursor}`);
     } else if (!targetAction) questions.push(`${id}: merges into ${d.mergeInto}, which is still undecided`);
   }
-  if (d.action === 'merge' && !d.mergeInto && (self.entry.usageCount ?? self.entry.renderedCount ?? 0) > 0) {
-    questions.push(`${id}: retired while still in use; ask what replaces it`);
+  if (d.action === 'merge' && !d.mergeInto) {
+    // The page writes "retire": true when the user presses "Retire it". Without it the answer is half given.
+    if (!d.retire) questions.push(`${id}: "merge / retire" with neither a target nor "retire": true; ask which was meant`);
+    else if ((self.entry.usageCount ?? self.entry.renderedCount ?? 0) > 0) questions.push(`${id}: retired while still in use; ask what replaces it`);
   }
   const hasInput = Boolean(d.note || d.request || d.references?.length || d.urls?.length);
   if (d.action === 'adjust' && !hasInput) questions.push(`${id}: "adjust" without saying what to change`);

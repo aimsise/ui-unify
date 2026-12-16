@@ -46,11 +46,22 @@ const listArg = (value) => (typeof value === 'string' ? value.split(',').map((s)
 
 // ---- setup -----------------------------------------------------------------
 
+// The capture library, held to the release line the end-to-end run is checked against. A newer
+// line can change how pictures and forced states come out, so move it on purpose: change it here,
+// then run the end-to-end run.
+const CAPTURE_LIBRARY = 'playwright@~1.66.0';
+
+/** Runs a command and passes its output on. Resolves to true when it printed anything to standard output. */
 function run(cmd, cmdArgs, options) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, cmdArgs, { stdio: 'inherit', ...options });
+    const child = spawn(cmd, cmdArgs, { stdio: ['inherit', 'pipe', 'inherit'], ...options });
+    let printed = false;
+    child.stdout.on('data', (chunk) => {
+      if (String(chunk).trim()) printed = true;
+      process.stdout.write(chunk);
+    });
     child.on('error', reject);
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited with code ${code}`))));
+    child.on('close', (code) => (code === 0 ? resolve(printed) : reject(new Error(`${cmd} exited with code ${code}`))));
   });
 }
 
@@ -66,20 +77,21 @@ async function install(config) {
     });
   }
   const windows = process.platform === 'win32';
-  await run(windows ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', 'playwright'], { cwd: tools, shell: windows });
+  await run(windows ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', CAPTURE_LIBRARY], { cwd: tools, shell: windows });
   const version = (await readJson(path.join(tools, 'node_modules', 'playwright', 'package.json'), {})).version || 'unknown version';
   if (config.capture?.channel) {
     process.stdout.write(`Capture tool ready (library ${version}). Using the installed browser "${config.capture.channel}"; nothing was downloaded.\n`);
     return;
   }
   const cli = path.join(tools, 'node_modules', 'playwright', 'cli.js');
+  // The download step prints its progress, and nothing when the browser is already in the machine's shared cache.
+  let downloaded;
   try {
-    await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools });
+    downloaded = await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools });
   } catch {
-    await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools });
+    downloaded = await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools });
   }
-  // The download step prints nothing when the browser is already in the machine's shared cache.
-  process.stdout.write(`Capture tool ready (library ${version}). The browser is in place (downloaded now, or already on this machine).\n`);
+  process.stdout.write(`Capture tool ready (library ${version}). ${downloaded ? 'A browser was downloaded just now.' : 'The browser was already on this machine; nothing was downloaded.'}\n`);
 }
 
 function loadPlaywright() {

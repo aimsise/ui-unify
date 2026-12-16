@@ -42,9 +42,9 @@ For each screen:
 
    An item carries one pair of pictures. A screen with a state worth checking (its open dialog) gets an item per state, keyed `replace-<the state's screen id in config.json>`.
 
-   Run `build-proposals.mjs`. The page shows before and after side by side; the user answers "Decide on this" to approve, or "Revise this one" with a comment or a marked-up picture. In `summary`, say what changed that they might notice, including anything you could not make identical.
+   Run `build-proposals.mjs`. The page shows before and after side by side. For such an item it words the answers for a finished change: "Approve this change" (stored as `approve`), "Needs fixing" with a comment or a marked-up picture (`revise`), "Undo this change" (`revert`) and "Decide later" (`later`). With one pair on the table there is nothing to pick, so the option is filled in for them. In `summary`, say what changed that they might notice, including anything you could not make identical.
 
-7. **Stop until they approve that screen.** On "revise", fix, take a new after picture with a new tag (`after-2`), add a round, and ask again. On "keep the current design", undo the change on that screen and ask how they want it handled.
+7. **Stop until they approve that screen.** On `revise`, fix, take a new after picture with a new tag (`after-2`), add a round, and ask again. On `revert`, undo the change on that screen and ask how they want it handled.
 
 Record progress in `state.json` under `parts`, for example `"button-01": "replaced on orders, order-detail; 3 screens left"`, so a resume knows where things stand.
 

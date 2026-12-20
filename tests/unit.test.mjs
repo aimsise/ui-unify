@@ -5,12 +5,14 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const skill = path.join(repo, 'skills', 'ui-unify');
 const scripts = path.join(skill, 'scripts');
 const run = (script, args, options = {}) => execFileSync(process.execPath, [path.join(scripts, script), ...args], { encoding: 'utf8', ...options });
+// A module of the skill, loaded by its place on disk (a bare Windows path is not something import() accepts).
+const load = (...parts) => import(pathToFileURL(path.join(scripts, ...parts)).href);
 const tryRun = (script, args) => spawnSync(process.execPath, [path.join(scripts, script), ...args], { encoding: 'utf8' });
 const readJson = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file, value) => fs.writeFile(file, JSON.stringify(value, null, 2));
@@ -22,7 +24,7 @@ async function workspace() {
 }
 
 test('color difference and contrast', async () => {
-  const { colorDistance, contrastRatio, similarColors } = await import(path.join(scripts, 'lib', 'color.mjs'));
+  const { colorDistance, contrastRatio, similarColors } = await load('lib', 'color.mjs');
   assert.equal(colorDistance('#2563eb', '#2563eb'), 0);
   assert.ok(colorDistance('#2563eb', '#2463eb') < 1, 'one step apart is not a visible difference');
   assert.ok(colorDistance('#2563eb', '#16a34a') > 20, 'blue and green are far apart');
@@ -47,6 +49,54 @@ test('init is safe to run twice and writes no secrets', async () => {
   } finally {
     await cleanup();
   }
+});
+
+test('a workspace written in a newer format is refused, untouched', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    const { FORMAT_VERSION } = await load('lib', 'common.mjs');
+    assert.equal((await readJson(path.join(root, 'state.json'))).version, FORMAT_VERSION);
+    const file = path.join(root, 'decisions.json');
+    await writeJson(file, { version: FORMAT_VERSION + 1, revision: 4, items: { 'button-01': { action: 'adopt', fromTheFuture: true } } });
+    const before = await fs.readFile(file, 'utf8');
+    for (const [script, args] of [['status.mjs', []], ['status.mjs', ['--set-stage', '3']], ['import.mjs', []], ['serve.mjs', ['--stop']], ['design.mjs', ['draft']], ['inventory.mjs', ['apply']]]) {
+      const out = tryRun(script, [...args, '--root', root]);
+      assert.equal(out.status, 1, `${script} stops`);
+      assert.match(out.stderr, /decisions\.json is in format \d+, and this copy of the skill reads formats up to \d+/, script);
+    }
+    assert.equal(await fs.readFile(file, 'utf8'), before, 'the file is left as it was');
+    assert.equal((await readJson(path.join(root, 'state.json'))).stage, 1, 'and so is the record of progress');
+    // The same format, with fields this copy has never heard of, is read as usual.
+    await writeJson(file, { version: FORMAT_VERSION, revision: 4, items: {}, addedLater: true });
+    assert.equal(tryRun('status.mjs', ['--root', root]).status, 0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a file that cannot be read is named in one plain line', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    await fs.writeFile(path.join(root, 'decisions.json'), '{ "version": 1, "items": { ');
+    const broken = tryRun('status.mjs', ['--root', root]);
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /^ui-unify: .*decisions\.json is not valid JSON/);
+    assert.match(broken.stderr, /history/);
+    assert.doesNotMatch(broken.stderr, /\n\s+at /, 'no stack trace');
+    const missing = tryRun('tokens-to-css.mjs', [path.join(root, 'no-such-tokens.json')]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^ui-unify: There is no file .*no-such-tokens\.json/);
+    assert.doesNotMatch(missing.stderr, /\n\s+at /);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('the capture library is held to one release line', async () => {
+  const source = await fs.readFile(path.join(scripts, 'capture.mjs'), 'utf8');
+  const pin = /const CAPTURE_LIBRARY = '([^']+)';/.exec(source)?.[1];
+  assert.match(pin || '', /^playwright@~\d+\.\d+\.\d+$/, 'a tilde range: patch releases only');
+  assert.ok(source.includes("['install', '--no-audit', '--no-fund', CAPTURE_LIBRARY]"), 'and the install step uses it');
 });
 
 const cluster = (key, kind, hash, selector, count = 3) => ({
@@ -347,10 +397,176 @@ test('the stage 5 worklist follows every merge to its end, and the map leaves no
     });
     assert.match(mapped, /Not in the map on purpose \(3\)/);
 
+    // Once the tokens file has moved into the project, the names are still checked against it.
+    const moved = path.join(root, '..', 'moved.tokens.json');
+    await fs.rename(path.join(root, 'design', 'design.tokens.json'), moved);
+    assert.match(run('design.mjs', ['map', '--root', root]), /the names could not be checked against the tokens\. If the file has moved into the project, say where: --tokens/);
+    assert.doesNotMatch(run('design.mjs', ['map', '--root', root, '--tokens', moved]), /could not be checked/);
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.gone' }, added: {} });
+    assert.match(tryRun('design.mjs', ['map', '--root', root, '--tokens', moved]).stdout, /names that are not tokens in [^\n]*moved\.tokens\.json \(1\): type\.size\.gone/);
+    await fs.rename(moved, path.join(root, 'design', 'design.tokens.json'));
+
+    // A name for a value that does not stay is said out loud, not dropped.
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.body', 'color-04': 'color.soft' }, added: {} });
+    const astray = tryRun('design.mjs', ['map', '--root', root]);
+    assert.equal(astray.status, 1);
+    assert.match(astray.stdout, /names in names\.json for values that do not stay \(1\): color-04 \(an exception\)/);
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.body' }, added: { color: { '#1f5ad6': 'color.ink' } } });
+
+    // A value with several jobs can be named per role; the map carries that through to everything merged into it.
+    const withRoles = await readJson(path.join(root, 'inventory.json'));
+    withRoles.tokens.color[0].roles = { background: 6, text: 4 };
+    withRoles.tokens.color[1].roles = { border: 3 };
+    await writeJson(path.join(root, 'inventory.json'), withRoles);
+    await writeJson(namesFile, { tokens: { 'color-01': { background: 'color.ink', text: 'color.ink.soft', shadow: 'color.ink.soft' }, 'type-02': 'type.size.body' }, added: {} });
+    const strange = tryRun('design.mjs', ['map', '--root', root]);
+    assert.equal(strange.status, 1);
+    assert.match(strange.stdout, /color-01 is named by role, but it is not used as: shadow \(its roles: background, text, border;/);
+    await writeJson(namesFile, { tokens: { 'color-01': { background: 'color.ink', border: 'color.ink.soft', '*': 'color.ink' }, 'type-02': 'type.size.body' }, added: {} });
+    assert.match(run('design.mjs', ['map', '--root', root]), /5 old values map to 3 tokens/);
+    const byRole = (await readJson(path.join(root, 'design', 'migration.json'))).color;
+    assert.deepEqual(byRole['#111111'], { background: 'color.ink', border: 'color.ink.soft', '*': 'color.ink' });
+    assert.deepEqual(byRole['#131313'], byRole['#111111'], 'what was merged into it is mapped the same way');
+    run('design.mjs', ['draft', '--root', root]);
+    assert.deepEqual((await readJson(namesFile)).tokens['color-01'], { background: 'color.ink', border: 'color.ink.soft', '*': 'color.ink' }, 'a second draft keeps names given per role');
+    await writeJson(namesFile, { tokens: { 'color-01': 'color.ink', 'type-02': 'type.size.body' }, added: { color: { '#1f5ad6': 'color.ink' } } });
+
     // A second draft keeps the names already given.
     run('design.mjs', ['draft', '--root', root]);
     assert.equal((await readJson(namesFile)).tokens['color-01'], 'color.ink');
     assert.equal((await readJson(namesFile)).added.color['#1f5ad6'], 'color.ink');
+  } finally {
+    await cleanup();
+  }
+});
+
+test('backgrounds that the merges turn into one color are pointed out', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    const color = (id, value, roles) => ({ id, value, renderedCount: Object.values(roles).reduce((a, b) => a + b, 0), roles });
+    await writeJson(path.join(root, 'inventory.json'), {
+      version: 1, round: 1, items: [],
+      tokens: {
+        color: [
+          color('color-01', '#ffffff', { background: 40 }), // cards
+          color('color-02', '#f1f5f9', { background: 7 }), // the page behind them
+          color('color-03', '#fefefe', { background: 2 }), // nobody can tell this from white
+          color('color-04', '#111111', { text: 90 }),
+          color('color-05', '#222222', { text: 5, border: 1 }),
+          color('color-06', '#e8f1fb', { background: 1 }), // an information banner
+          color('color-07', '#e5e7eb', { border: 30 }),
+        ],
+        type: [], spacing: [], radius: [], shadow: [],
+      },
+    });
+    await writeJson(path.join(root, 'decisions.json'), {
+      version: 1, revision: 1, direction: 'keep',
+      items: {
+        'color-01': { action: 'adopt' }, 'color-02': { action: 'merge', mergeInto: 'color-01' }, 'color-03': { action: 'merge', mergeInto: 'color-01' },
+        'color-04': { action: 'adopt' }, 'color-05': { action: 'merge', mergeInto: 'color-04' },
+        'color-07': { action: 'adopt' }, 'color-06': { action: 'merge', mergeInto: 'color-07' },
+      },
+    });
+    const drafted = run('design.mjs', ['draft', '--root', root]);
+    const { backgroundsThatMeet: meet } = await readJson(path.join(root, 'design', 'worklist.json'));
+    assert.deepEqual(meet.map((m) => [m.becomes, m.were.map((w) => w.id)]), [['color-01', ['color-01', 'color-02', 'color-03']]], JSON.stringify(meet));
+    assert.match(drafted, /Background colors that become one \(1;[^\n]*\n {2}color-01 #ffffff \(40\) \+ color-02 #f1f5f9 \(7\) \+ color-03 #fefefe \(2\) -> #ffffff/);
+    // Text colors that merge erase no surface.
+    assert.ok(!meet.some((m) => m.becomes === 'color-04' || m.becomes === 'color-07'));
+    // A background that takes the color of a line is reported on its own: the line would vanish on it.
+    const { linesThatMeetBackgrounds: lines } = await readJson(path.join(root, 'design', 'worklist.json'));
+    assert.deepEqual(lines.map((m) => [m.becomes, m.backgrounds.map((w) => w.id), m.lines.map((w) => w.id)]), [['color-07', ['color-06'], ['color-07']]], JSON.stringify(lines));
+    assert.match(drafted, /A background and a line color that become one \(1;[^\n]*\n {2}color-06 #e8f1fb \(background 1\) \+ color-07 #e5e7eb \(line 30\) -> #e5e7eb/);
+    // Two whites a hair apart are reported too: a page and the cards on it are often exactly that.
+    await writeJson(path.join(root, 'decisions.json'), { version: 1, revision: 2, direction: 'keep', items: { 'color-01': { action: 'adopt' }, 'color-03': { action: 'merge', mergeInto: 'color-01' } } });
+    run('design.mjs', ['draft', '--root', root]);
+    assert.deepEqual((await readJson(path.join(root, 'design', 'worklist.json'))).backgroundsThatMeet.map((m) => m.were.map((w) => w.id)), [['color-01', 'color-03']]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('the scans before and after the replacement are compared in numbers', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    const scanWith = (colors, sizes, buttons) => ({
+      version: 1,
+      screens: [{ id: 'home', status: 'ok' }, { id: 'orders', status: 'ok' }],
+      tokens: {
+        color: colors.map(([value, renderedCount]) => ({ value, renderedCount })),
+        type: sizes.map(([value, renderedCount]) => ({ property: 'font-size', value, renderedCount })).concat([{ property: 'font-family', value: 'system-ui', renderedCount: 9 }]),
+        spacing: [{ value: '8px', renderedCount: 4 }, { value: '0px', renderedCount: 6 }], radius: [], shadow: [],
+      },
+      clusters: Array.from({ length: buttons }, (_, i) => ({ key: `button-${i}`, kindGuess: 'button', state: 'default' })).concat([{ key: 'b-d', kindGuess: 'button', state: 'disabled' }]),
+    });
+    await writeJson(path.join(root, 'inventory.json'), { version: 1, round: 1, tokens: { color: [], type: [], spacing: [], radius: [], shadow: [] }, items: [] });
+    await writeJson(path.join(root, 'scan.json'), scanWith([['#2563eb', 6], ['#2463eb', 2], ['#2968ec', 2]], [['13px', 5], ['14px', 5]], 5));
+    const missing = tryRun('design.mjs', ['compare', '--root', root]);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /There is no scan-after\.json\. Scan the app as it is now, on the side: node capture\.mjs scan --out scan-after\.json/);
+    await writeJson(path.join(root, 'scan-after.json'), { ...scanWith([['#2563eb', 9], ['#ff0000', 1]], [['14px', 10]], 2), screens: [{ id: 'home', status: 'ok' }, { id: 'catalog', status: 'ok' }] });
+    const cssFile = path.join(root, 'tokens.css');
+    await fs.writeFile(cssFile, ':root {\n  --color-blue-600: #2563EB;\n  --color-action: var(--color-blue-600);\n  --font-size-body: 0.875rem;\n  --space-2: 8px;\n}\n');
+    const plain = run('design.mjs', ['compare', '--root', root]);
+    assert.match(plain, /Before: scan\.json \(2 screens\)\. After: scan-after\.json \(2 screens\)\./);
+    assert.match(plain, /colors +3 +2/);
+    assert.match(plain, /font sizes +2 +1/);
+    assert.match(plain, /looks: button +5 +2/, 'states are not counted as looks');
+    assert.match(plain, /did not visit the same screens[^\n]*only before: orders\. only after: catalog\./);
+    assert.match(plain, /Add --css/);
+    const shares = run('design.mjs', ['compare', '--root', root, '--css', cssFile]);
+    assert.match(shares, /colors +3 +2\n +uses on a token value +60\.0% +90\.0%/, 'a reference to another token and a capital letter in a hex value still count');
+    assert.match(shares, /font sizes +2 +1\n +uses on a token value +50\.0% +100\.0%/, '0.875rem is 14px');
+    assert.match(shares, /spacing values +2 +2\n +uses on a token value +100\.0% +100\.0%/, 'zero needs no token');
+    assert.equal(tryRun('design.mjs', ['compare', '--root', root, '--before', path.join(root, 'nothing.json')]).status, 1);
+    // A part the scan has no record of (added by hand) carries the same fields as the others, empty.
+    await writeJson(path.join(root, 'inventory.json'), { version: 1, round: 1, tokens: { color: [], type: [], spacing: [], radius: [], shadow: [] }, items: [{ id: 'page-header-01', kind: 'PageHeader', name: 'Page header', level: 'composite', renderedCount: 3, urls: ['/'] }] });
+    await writeJson(path.join(root, 'decisions.json'), { version: 1, revision: 1, direction: 'keep', items: { 'page-header-01': { action: 'adopt' } } });
+    run('design.mjs', ['draft', '--root', root]);
+    const added = (await readJson(path.join(root, 'design', 'worklist.json'))).parts[0];
+    assert.deepEqual([added.look, added.shifts, added.unsorted, added.lookUnknown], [[], [], {}, true]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('suggestions that cannot all be taken are reported when the inventory is written', async () => {
+  const { root, cleanup } = await workspace();
+  try {
+    await writeJson(path.join(root, 'scan.json'), scanOf([cluster('k1', 'button', 'h1', '#a')], [['#111111', 9], ['#121212', 3], ['#131313', 2], ['#ff0000', 1]]));
+    run('inventory.mjs', ['draft', '--root', root]);
+    await writeJson(path.join(root, 'curation.json'), {
+      values: { color: {
+        '#121212': { suggestion: { action: 'merge', mergeInto: '#131313' } },
+        '#131313': { suggestion: { action: 'merge', mergeInto: '#111111' } },
+        '#111111': { suggestion: { action: 'adopt' } },
+        '#ff0000': { suggestion: { action: 'exception' } },
+      } },
+    });
+    // Found while the draft is still open, in the words of the draft...
+    assert.match(run('inventory.mjs', ['curate', '--root', root]), /Suggestions that contradict each other \(1\)[^\n]*\n {2}- #121212 is suggested into #131313, which you suggest into #111111; point it at what stays/);
+    // ...and again when the inventory is written, which then keeps the draft for the correction.
+    const chained = run('inventory.mjs', ['apply', '--root', root]);
+    assert.match(chained, /Suggestions that contradict each other \(1\)[^\n]*\n {2}- color-\d+ is suggested into color-\d+, which you suggest into color-\d+; point it at what stays/);
+    await writeJson(path.join(root, 'curation.json'), {
+      values: { color: { '#121212': { suggestion: { action: 'merge', mergeInto: '#ff0000' } }, '#131313': { suggestion: { action: 'merge', mergeInto: '#111111' } } } },
+    });
+    assert.match(run('inventory.mjs', ['curate', '--root', root]), /#121212 is suggested into #ff0000, which you suggest as an exception/);
+    assert.match(run('inventory.mjs', ['apply', '--root', root]), /is suggested into color-\d+, which you suggest as an exception/);
+    await writeJson(path.join(root, 'curation.json'), {
+      values: { color: { '#121212': { suggestion: { action: 'merge', mergeInto: '#111111' } }, '#131313': { suggestion: { action: 'merge', mergeInto: '#111111' } } } },
+    });
+    run('inventory.mjs', ['curate', '--root', root]);
+    assert.doesNotMatch(run('inventory.mjs', ['curate', '--root', root]), /contradict/);
+    // The same text in two groups is two values: "8px" kept as a spacing step, "8px" merged away as a radius.
+    const draftFile = path.join(root, 'inventory.next.json');
+    const draft = await readJson(draftFile);
+    draft.tokens.spacing = [{ value: '6px', renderedCount: 2, suggestion: { action: 'merge', mergeInto: '8px' } }, { value: '8px', renderedCount: 20, suggestion: { action: 'adopt' } }];
+    draft.tokens.radius = [{ value: '8px', renderedCount: 2, suggestion: { action: 'merge', mergeInto: '12px' } }, { value: '12px', renderedCount: 5, suggestion: { action: 'adopt' } }];
+    await writeJson(draftFile, draft);
+    assert.doesNotMatch(run('inventory.mjs', ['curate', '--root', root]), /contradict/);
+    assert.doesNotMatch(run('inventory.mjs', ['apply', '--root', root]), /contradict/);
+    assert.equal(await fs.stat(path.join(root, 'inventory.next.json')).catch(() => null), null);
   } finally {
     await cleanup();
   }
@@ -469,7 +685,7 @@ test('tokens become CSS custom properties', async () => {
 });
 
 test('a change of fragment alone is recognized as staying in the document', async () => {
-  const { staysInDocument } = await import(path.join(scripts, 'lib', 'common.mjs'));
+  const { staysInDocument } = await load('lib', 'common.mjs');
   const base = 'http://127.0.0.1:3000';
   assert.equal(staysInDocument(`${base}/#/items`, '/#/settings', base), true, 'a hash-routed app: another route');
   assert.equal(staysInDocument(`${base}/#/items`, '/#/items', base), true, 'the same route again');
@@ -482,10 +698,26 @@ test('a change of fragment alone is recognized as staying in the document', asyn
   assert.equal(staysInDocument('http://other.example/#/items', '/#/items', base), false);
 });
 
+test('a route kept after "#" counts as part of where an address points', async () => {
+  const { placeOf } = await load('lib', 'common.mjs');
+  const base = 'http://127.0.0.1:3000';
+  assert.equal(placeOf('/orders/', base), '/orders');
+  assert.equal(placeOf('/orders?page=2', base), '/orders');
+  assert.equal(placeOf('/', base), '/');
+  // An app that routes after "#": signing in moves from one of these to another without the path changing.
+  assert.equal(placeOf('/#/login?redirect=%2Fdashboard', base), '#/login');
+  assert.equal(placeOf('/#/dashboard', base), '#/dashboard');
+  assert.notEqual(placeOf('/#/login', base), placeOf('/#/dashboard', base));
+  assert.equal(placeOf('/app/#!/users/', base), '/app#/users');
+  // An ordinary anchor is the same place.
+  assert.equal(placeOf('/help#billing', base), placeOf('/help', base));
+  assert.equal(placeOf('http://[bad', base), null);
+});
+
 test('decisions nobody has saved yet start at the round of the inventory', async () => {
   const { root, cleanup } = await workspace();
   try {
-    const { readDoc } = await import(path.join(scripts, 'lib', 'docs.mjs'));
+    const { readDoc } = await load('lib', 'docs.mjs');
     assert.equal((await readDoc(root, 'decisions')).inventoryRound, 0, 'no inventory yet');
     await writeJson(path.join(root, 'inventory.json'), { version: 1, round: 3, tokens: {}, items: [] });
     assert.equal((await readDoc(root, 'decisions')).inventoryRound, 3);
@@ -498,7 +730,7 @@ test('decisions nobody has saved yet start at the round of the inventory', async
 });
 
 test('page data cannot break out of its script element', async () => {
-  const { embedJson } = await import(path.join(scripts, 'lib', 'render.mjs'));
+  const { embedJson } = await load('lib', 'render.mjs');
   const separator = String.fromCharCode(0x2028);
   const out = embedJson({ note: '</script><script>alert(1)</script>', sep: separator });
   assert.ok(!out.includes('<') && !out.includes(separator));
@@ -506,7 +738,7 @@ test('page data cannot break out of its script element', async () => {
 });
 
 test('the skill follows the open format', async () => {
-  const text = await fs.readFile(path.join(skill, 'SKILL.md'), 'utf8');
+  const text = (await fs.readFile(path.join(skill, 'SKILL.md'), 'utf8')).replace(/\r\n/g, '\n');
   const front = /^---\n([\s\S]*?)\n---\n/.exec(text)[1].split('\n');
   assert.deepEqual(front.map((l) => l.split(':')[0]), ['name', 'description'], 'only name and description in the front matter');
   assert.equal(front[0], 'name: ui-unify');

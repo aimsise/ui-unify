@@ -8,6 +8,14 @@ export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export const ASSETS_DIR = path.join(SKILL_DIR, 'assets');
 export const DEFAULT_ROOT = path.join('.local', 'ui-unify');
 
+/**
+ * The format of the workspace files, written into each as "version". It goes up only when a
+ * change would make an older copy of these scripts read a file wrongly; new optional fields
+ * do not raise it.
+ */
+export const FORMAT_VERSION = 1;
+const VERSIONED = ['state.json', 'config.json', 'inventory.json', 'decisions.json', 'feedback.json', 'proposals.json'];
+
 export const STAGES = ['discover', 'inventory', 'triage', 'proposals', 'design', 'build', 'replace', 'guard'];
 export const ACTIONS = ['adopt', 'adjust', 'redesign', 'merge', 'exception'];
 export const VERDICTS = ['approve', 'revise', 'reject_all', 'later', 'revert'];
@@ -47,6 +55,27 @@ export function resolveRoot(args) {
   return path.resolve(typeof args.root === 'string' ? args.root : DEFAULT_ROOT);
 }
 
+/**
+ * Stops when the workspace was written in a newer format than these scripts know: reading it
+ * anyway could drop or misread what the user decided.
+ */
+export async function checkFormat(root) {
+  for (const name of VERSIONED) {
+    let doc = null;
+    try {
+      doc = JSON.parse(await fs.readFile(path.join(root, name), 'utf8'));
+    } catch {
+      continue; // missing or broken files are reported by whoever needs them
+    }
+    if (doc && Number.isInteger(doc.version) && doc.version > FORMAT_VERSION) {
+      fail(
+        `${name} is in format ${doc.version}, and this copy of the skill reads formats up to ${FORMAT_VERSION}. ` +
+          'The workspace was written by a newer copy of the skill: continue with that copy, or update this one. Nothing was changed.',
+      );
+    }
+  }
+}
+
 export async function exists(p) {
   try {
     await fs.access(p);
@@ -56,18 +85,30 @@ export async function exists(p) {
   }
 }
 
+/** An error whose message is the whole story for whoever runs a script: it is printed without a stack trace. */
+function plain(message, code) {
+  return Object.assign(new Error(message), { plain: true, ...(code ? { code } : {}) });
+}
+// A file that is missing or cannot be read as JSON is something to fix by hand, not a fault in the script.
+process.on('uncaughtException', (err) => {
+  if (err && err.plain) fail(err.message);
+  process.stderr.write(`${err && err.stack ? err.stack : err}\n`);
+  process.exit(1);
+});
+
 export async function readJson(file, fallback = undefined) {
   let text;
   try {
     text = await fs.readFile(file, 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT' && fallback !== undefined) return fallback;
+    if (err.code === 'ENOENT') throw plain(`There is no file ${file}. A path given on the command line is taken from the folder the command runs in.`, 'ENOENT');
     throw err;
   }
   try {
     return JSON.parse(text);
   } catch (err) {
-    throw new Error(`${file} is not valid JSON: ${err.message}`);
+    throw plain(`${file} is not valid JSON (${err.message}). Correct it by hand, or take the last good copy from the workspace's history/ folder. Nothing was changed.`);
   }
 }
 
@@ -76,7 +117,20 @@ export async function writeFileAtomic(file, data) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
   await fs.writeFile(tmp, data);
-  await fs.rename(tmp, file);
+  // On Windows the swap is refused for a moment while another process has the file open
+  // (the local server reading it, a virus scanner). It goes through a little later.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(tmp, file);
+      return;
+    } catch (err) {
+      if (attempt >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
+        await fs.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+    }
+  }
 }
 
 export async function writeJson(file, value) {
@@ -126,6 +180,23 @@ export function staysInDocument(current, target, base) {
   }
 }
 
+/**
+ * Where an address points inside the app: its path, plus the route after "#" in an app that
+ * keeps its routes there ("/#/orders"). An ordinary anchor ("/help#billing") does not count,
+ * and neither does anything after "?".
+ */
+export function placeOf(url, base) {
+  try {
+    const parsed = new URL(url, base);
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    if (!/^#!?\//.test(parsed.hash)) return pathname;
+    const route = parsed.hash.replace(/^#!?/, '').split('?')[0].replace(/\/+$/, '') || '/';
+    return `${pathname === '/' ? '' : pathname}#${route}`;
+  } catch {
+    return null;
+  }
+}
+
 export function nowIso() {
   return new Date().toISOString();
 }
@@ -149,7 +220,7 @@ export function fail(message, code = 1) {
 
 export function emptyDecisions(inventoryRound = 0) {
   return {
-    version: 1,
+    version: FORMAT_VERSION,
     revision: 0,
     inventoryRound,
     direction: null,
@@ -161,11 +232,11 @@ export function emptyDecisions(inventoryRound = 0) {
 }
 
 export function emptyFeedback() {
-  return { version: 1, revision: 0, items: {} };
+  return { version: FORMAT_VERSION, revision: 0, items: {} };
 }
 
 export function emptyProposals() {
-  return { version: 1, items: {} };
+  return { version: FORMAT_VERSION, items: {} };
 }
 
 /** Every inventory entry (tokens first, then items) as { id, group, entry }. */

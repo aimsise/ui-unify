@@ -32,6 +32,7 @@
   "export.help.feedback": "Put the downloaded feedback.json into the workspace folder (.local/ui-unify), then tell the AI you are done.",
   "coverage": "{done} of {total} screens captured",
   "coverage.missed": "Screens not captured: {n}",
+  "coverage.leftOut": "Left out on purpose: {n}",
   "progress": "{done} of {total} decided",
   "problems": "{n} to fix.",
 

@@ -39,9 +39,12 @@
     list.forEach((entry, index) => {
       if (twinLeader.has(entry.id)) return;
       // Only colors used less than this one, and not already someone's twin, can follow it.
+      // A color the inventory suggests to keep is nobody's twin: two colors that look alike can do
+      // different jobs (a page and the cards on it), and one click must not undo that.
+      const kept = (other) => ['adopt', 'adjust', 'exception'].includes(other.suggestion && other.suggestion.action);
       const mine = list
         .slice(index + 1)
-        .filter((other) => !twinLeader.has(other.id))
+        .filter((other) => !twinLeader.has(other.id) && !kept(other))
         .map((other) => ({ other, d: distance(entry, other) }))
         .filter((x) => x.d !== undefined && x.d < TWIN)
         .sort((a, b) => a.d - b.d);
@@ -120,6 +123,24 @@
     const targetAction = decisionOf(d.mergeInto).action;
     if (targetAction === 'merge' || targetAction === 'exception') return t('merge.targetGone', { id: d.mergeInto, action: t(`action.${targetAction}`) });
     return null;
+  }
+
+  /**
+   * Where a merge ends when its target has itself been merged: the entry that stays.
+   * Null when the chain ends in nothing that stays (an exception, something retired, a loop).
+   */
+  function mergeEnd(id) {
+    const seen = new Set([id]);
+    let at = decisionOf(id).mergeInto;
+    for (;;) {
+      if (!at || seen.has(at) || !entries.has(at)) return null;
+      seen.add(at);
+      const d = decisionOf(at);
+      if (d.action === 'exception') return null;
+      if (d.action !== 'merge') return at;
+      if (!d.mergeInto) return null;
+      at = d.mergeInto;
+    }
   }
 
   // A change to one card can make another card's merge target wrong (or right again),
@@ -338,8 +359,16 @@
         if (s.mergeInto) delete d.retire;
         else d.retire = true;
       }
+      // "Adjust" and "redesign" need words. The suggestion came with its reason, so taking it
+      // takes those words too; they stand in the field for the user to change.
+      if (s.action === 'adjust' && !d.note && s.reason) d.note = s.reason;
+      if (s.action === 'redesign' && !d.request && !d.auto && s.reason) d.request = s.reason;
       if (doc.needsReview) delete doc.needsReview[id];
     });
+    // The suggestion was written before anything was decided. If its target has been merged
+    // since, follow that to the entry that stays, so one click never builds a chain.
+    const end = mergeEnd(id);
+    if (end && end !== decisionOf(id).mergeInto) edit(id, (d) => (d.mergeInto = end));
     return true;
   }
 
@@ -650,9 +679,10 @@
     return { node, refresh };
   }
 
-  function bulkChange(ids, apply, message) {
+  function bulkChange(ids, apply, message, settle) {
     const before = new Map(ids.map((id) => [id, sync.doc.items[id] ? JSON.parse(JSON.stringify(sync.doc.items[id])) : undefined]));
-    const changed = ids.filter((id) => apply(id));
+    let changed = ids.filter((id) => apply(id));
+    if (settle) changed = settle(changed, before);
     if (!changed.length) return;
     changed.forEach((id) => cards.get(id).refresh());
     refreshSummary();
@@ -677,6 +707,24 @@
       group.ids.filter((id) => !decisionOf(id).action),
       applySuggestion,
       (n) => t('bulk.done', { n }),
+      // Suggestions can point at each other. Once all are in, send every merge to where it
+      // ends; one that ends in nothing that stays is left for the user to decide by hand.
+      (changed, before) =>
+        changed.filter((id) => {
+          const d = decisionOf(id);
+          if (d.action !== 'merge' || !d.mergeInto) return true;
+          const end = mergeEnd(id);
+          if (end) {
+            if (end !== d.mergeInto) edit(id, (x) => (x.mergeInto = end));
+            return true;
+          }
+          sync.change((doc) => {
+            if (before.get(id) === undefined) delete doc.items[id];
+            else doc.items[id] = before.get(id);
+          });
+          cards.get(id).refresh();
+          return false;
+        }),
     );
   }
   function exceptAll(ids) {
@@ -943,6 +991,14 @@
           h('ul', {}, coverage.missed.map((m) => h('li', {}, h('code', { text: m.url }), ` ${m.reason || ''}`))),
         )
       : null;
+    const leftOut = (data.leftOut || []).length
+      ? h(
+          'details',
+          { class: 'coverage-missed' },
+          h('summary', { text: t('coverage.leftOut', { n: data.leftOut.length }) }),
+          h('ul', {}, data.leftOut.map((x) => h('li', {}, h('strong', { text: x.name || x.url }), x.reason ? ` ${x.reason}` : ''))),
+        )
+      : null;
     put($('#bar'), 
       h(
         'div',
@@ -951,7 +1007,7 @@
           'div',
           { class: 'bar-title' },
           h('h1', { text: t('review.title') }),
-          coverage ? h('p', { class: 'coverage' }, t('coverage', { done: coverage.screensCaptured, total: coverage.screensTotal }), missed) : null,
+          coverage ? h('p', { class: 'coverage' }, t('coverage', { done: coverage.screensCaptured, total: coverage.screensTotal }), missed, leftOut) : null,
         ),
         h('div', { class: 'bar-progress' }, summary.text, summary.meterSlot),
         status.node,

@@ -195,6 +195,8 @@ function fontFamily(value, where) {
   if (typeof r === 'string') return r;
   if (r) value = r.resolved;
   const generic = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong']);
+  // A string with commas is a font list as CSS writes it: it passes through as it is.
+  if (typeof value === 'string' && value.includes(',')) return value.trim();
   return (Array.isArray(value) ? value : [value])
     .map((name) => (generic.has(name) || /^[A-Za-z-]+$/.test(name) ? name : `"${String(name).replace(/"/g, '\\"')}"`))
     .join(', ');
@@ -220,6 +222,8 @@ function shadow(value, where) {
   const r = ref(value, where);
   if (typeof r === 'string') return r;
   if (r) value = r.resolved;
+  // A string with commas is a font list as CSS writes it: it passes through as it is.
+  if (typeof value === 'string' && value.includes(',')) return value.trim();
   return (Array.isArray(value) ? value : [value])
     .map((layer, index) => {
       const at = `${where}[${index}]`;

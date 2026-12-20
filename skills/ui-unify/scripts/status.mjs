@@ -3,7 +3,7 @@
 // for an answer. Run this first when picking the work up again.
 import http from 'node:http';
 import path from 'node:path';
-import { ACTIONS, STAGES, VERDICTS, allEntries, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
+import { ACTIONS, STAGES, VERDICTS, allEntries, checkFormat, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
 import { readDoc } from './lib/docs.mjs';
 
 const HELP = `Usage: node status.mjs [--json] [--root <dir>]
@@ -19,6 +19,12 @@ if (args.help) {
   process.exit(0);
 }
 const root = resolveRoot(args);
+await checkFormat(root);
+// Notes are stamped in universal time; shown by the calendar of whoever reads them, they match what the user remembers.
+const localDay = (at) => {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? String(at || '').slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 const stateFile = path.join(root, 'state.json');
 if (!(await exists(stateFile))) fail(`No workspace at ${root}. Start with: node init.mjs`);
 const state = await readJson(stateFile);
@@ -195,6 +201,8 @@ if (summary.inventory) {
   const c = summary.inventory.coverage;
   lines.push('', `Inventory round ${summary.inventory.round}: ${summary.inventory.items} parts, ${summary.inventory.values} values`);
   if (c) lines.push(`  screens captured: ${c.screensCaptured}/${c.screensTotal}${c.missed?.length ? ` (missed: ${c.missed.map((m) => `${m.url} ${m.reason}`).join('; ')})` : ''}`);
+  const leftOut = (await readJson(path.join(root, 'config.json'), {})).notCaptured;
+  if (Array.isArray(leftOut) && leftOut.length) lines.push(`  left out on purpose: ${leftOut.map((x) => `${x.name || x.url}${x.reason ? ` (${x.reason})` : ''}`).join('; ')}`);
   if (summary.inventory.notCaptured.length) lines.push(`  parts without a picture: ${summary.inventory.notCaptured.join(', ')}`);
   const sorted = entries.length - tally.undecided;
   lines.push('', sorted || decisions.direction ? `Decisions (revision ${decisions.revision}): direction ${decisions.direction || 'not chosen'}` : 'Decisions: the user has not sorted anything yet');
@@ -226,6 +234,6 @@ if (Object.keys(summary.parts).length) {
 }
 if (notes.length) {
   const shown = notes.slice(-12);
-  lines.push('', `Notes from earlier sessions${notes.length > shown.length ? ` (the last ${shown.length} of ${notes.length}; all are in state.json)` : ''}:`, ...shown.map((n) => `  - ${String(n.at || '').slice(0, 10)} (stage ${n.stage}): ${n.note}`));
+  lines.push('', `Notes from earlier sessions${notes.length > shown.length ? ` (the last ${shown.length} of ${notes.length}; all are in state.json)` : ''}:`, ...shown.map((n) => `  - ${localDay(n.at)} (stage ${n.stage}): ${n.note}`));
 }
 process.stdout.write(`${lines.join('\n')}\n`);

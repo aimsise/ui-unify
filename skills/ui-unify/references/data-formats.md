@@ -6,6 +6,7 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
 
 - [Layout](#layout)
 - [Who writes what](#who-writes-what)
+- [Format version](#format-version)
 - [config.json](#configjson)
 - [state.json](#statejson)
 - [scan.json](#scanjson)
@@ -26,6 +27,7 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
   state.json          the stage and what comes next
   discovery.md        your notes from stage 1 on: the app, its screens, what was not captured and why, values the scan cannot count
   scan.json           raw result of the last scan
+  scan-after.json     stage 8: a scan taken on the side after the replacement (capture.mjs scan --out), for design.mjs compare
   inventory.next.json the draft of the next inventory round, while you curate it
   curation.json       your changes to the draft
   inventory.json      the curated inventory (latest round)
@@ -56,6 +58,16 @@ Everything is in `.local/ui-unify/` in the project. File names, IDs, keys and op
 | `design/names.json` | you | `design.mjs` adds new entries and keeps what you wrote |
 
 Keeping these apart is what lets an inventory be retaken without losing a single choice. A choice in the page never changes `inventory.json`.
+
+## Format version
+
+Every JSON file in the workspace carries `"version"`: the format of the workspace as a whole, now `1`. It changes rarely.
+
+- A new optional field does not raise it. Readers skip fields they do not know.
+- A change that an older copy of the scripts would read wrongly raises it. No such change has been made so far. The rule for when one is: the scripts that raise the version also bring an older workspace up to date in place, after keeping a copy under `history/`, and say that they did.
+- Every script refuses a workspace in a newer format than it knows, with a message, and changes nothing. Continue with the copy of the skill that wrote it, or a newer one.
+
+When you write one of these files without the scripts (see `fallbacks.md`), use the version shown in the examples here.
 
 ## config.json
 
@@ -91,6 +103,9 @@ Keeping these apart is what lets an inventory be retaken without losing a single
     { "id": "orders-delete", "name": "Orders: delete dialog", "url": "/orders",
       "steps": [{ "click": ".row-delete" }], "waitFor": "#confirm", "scope": "#confirm" },
     { "id": "login", "name": "Sign in", "url": "/login", "signedOut": true }
+  ],
+  "notCaptured": [
+    { "name": "Sign in: wrong password", "url": "/login", "reason": "appears only after a failed sign-in" }
   ]
 }
 ```
@@ -99,9 +114,10 @@ Keeping these apart is what lets an inventory be retaken without losing a single
 - `app.locale`, `app.timezone`: what the browser reports to the app during capture. Keep them fixed so pictures are comparable.
 - `capture.channel`: use an installed browser (`chrome`, `msedge`) instead of downloading one.
 - `capture.blockNonGet`: after login, block every request that is not GET, HEAD or OPTIONS.
-- `auth`: `null` when no login is needed. Login counts as done when the browser leaves `loginUrl`, or when `successSelector` appears.
+- `auth`: `null` when no login is needed. Login counts as done when the browser leaves `loginUrl` (a route after `#`, as in `/#/login`, counts as part of the address), or when `successSelector` appears. The screens are then visited in the tab that signed in.
 - Steps: `{ "fill": sel, "env": NAME }` or `{ "fill": sel, "value": text }`, `{ "select": sel, "value": v }`, `{ "click": sel }`, `{ "hover": sel }`, `{ "press": "Escape" }`, `{ "waitFor": sel }`, `{ "wait": 300 }`, `{ "goto": "/path" }`. Secrets always through `env`.
-- Screen: `steps` run after the page loads; `waitFor` waits for a selector; `scope` limits the scan to one element (`capture.mjs pages` ignores it and always pictures the whole page); `signedOut` uses a browser session that never logged in. Every screen starts from a freshly loaded page, also when its address differs from the last one only after a `#`.
+- `notCaptured`: screens and states you left out of `screens` on purpose, each with a name in the user's language and the reason. The review page and `status.mjs` list them. It is read when the page is built or served, so no new scan is needed after a change.
+- Screen: `steps` run after the page loads, then `waitFor` waits for a selector (to wait before a step, put `{ "waitFor": sel }` among the steps); `scope` limits the scan to one element (`capture.mjs pages` ignores it and always pictures the whole page); `signedOut` uses a browser session that never logged in. Every screen starts from a freshly loaded page, also when its address differs from the last one only after a `#`.
 
 ## state.json
 
@@ -345,14 +361,19 @@ Plain notes, one per line, each with the date and the user's own words where pos
   "exceptions": { "values": [], "parts": [] },
   "retired": { "values": [], "parts": [] },
   "notSettled": [{ "id": "color-31", "value": "#fef3c7", "uses": 1, "why": "no decision yet" }],
+  "backgroundsThatMeet": [
+    { "becomes": "color-02", "value": "#ffffff", "were": [{ "id": "color-02", "value": "#ffffff", "asBackground": 40 }, { "id": "color-09", "value": "#f1f5f9", "asBackground": 7 }] }
+  ],
   "partsToAdd": [{ "name": "Empty state", "request": "Shown when a list has no rows", "pictures": [] }]
 }
 ```
 
 - `values` and `parts` hold what stays (sorted adopt, adjust or redesign). `replaces` is everything merged into it, with merges into merged things followed to their end; `totalUses` adds them up.
 - `said`: the user's note or request. `proposal` (on a part with proposals): its status and the decided option with its file. `leftToYou`: a redesign left to you. `pictures`: reference pictures to open.
-- `look`: the sorted values the part's look is made of, taken from the scan. `shifts`: what happens to those that do not simply stay, in words. `unsorted`: what the look also has that nobody sorted (weights, line heights, line widths). An exception part has `look` only: the values it keeps as they are.
+- `look`: the sorted values the part's look is made of, taken from the scan. A part the scan has no record of (one you added by hand) has the same fields, empty, and `lookUnknown: true`: read its look from the code. `shifts`: what happens to those that do not simply stay, in words. `unsorted`: what the look also has that nobody sorted (weights, line heights, line widths). An exception part has `look` only: the values it keeps as they are.
 - `notSettled`: no decision, or a merge that ends nowhere (`why` says which).
+- `backgroundsThatMeet`: background colors that the merges turn into one color, however close they are, with how often each fills a background. Surfaces that differed only by these will look the same.
+- `linesThatMeetBackgrounds`: a color used mostly as a background and one used mostly as a line that the merges turn into one, as `{ becomes, value, backgrounds: [{ id, value, asBackground }], lines: [{ id, value, asBorder }] }`. A line drawn on that background disappears.
 
 `design/names.json` is yours:
 
@@ -363,10 +384,10 @@ Plain notes, one per line, each with the date and the user's own words where pos
 }
 ```
 
-- `tokens`: one line per kept value, by ID, with the name of its token. `draft` adds new kept values with an empty name and never changes a name you wrote.
+- `tokens`: one line per kept value, by ID, with the name of its token. `draft` adds new kept values with an empty name and never changes a name you wrote. A value that does several jobs may be named per role instead: `{ "border": "color.line", "text": "color.text.muted", "*": "color.gray.300" }`, with the roles the worklist shows for it and `"*"` for every other use. A name for a value that does not stay is an error.
 - `added`: values the scan could not count, which you found in the code, by group and value.
 
-`design.mjs map` writes `design/migration.json` from the two: every kept value, everything merged into it and every added value, by group, each mapped to its token name. It is the map stage 7 replaces by and stage 8 searches with.
+`design.mjs map` writes `design/migration.json` from the two: every kept value, everything merged into it and every added value, by group, each mapped to its token name (or to one name per role, as given). It is the map stage 7 replaces by and stage 8 searches with.
 
 ## Files exported by a page
 

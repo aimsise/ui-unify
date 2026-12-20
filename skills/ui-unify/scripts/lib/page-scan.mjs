@@ -65,6 +65,11 @@ export function installPageLib() {
   function isVisible(el) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
+    // Parked beyond the top or the left edge of the page, where no scrolling reaches: a "skip to
+    // content" link before it has the focus. It has a size and a style, but nobody sees it.
+    if (r.bottom + window.scrollY <= 0 || r.right + window.scrollX <= 0) return false;
+    // Text kept for screen readers only: a box of one pixel that cuts off what is inside.
+    if (r.width <= 1.5 && r.height <= 1.5 && getComputedStyle(el).overflow !== 'visible') return false;
     if (typeof el.checkVisibility === 'function') {
       return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     }
@@ -112,8 +117,11 @@ export function installPageLib() {
   }
 
   // ---- selectors ----------------------------------------------------------
+  // An ID made up when the page is drawn (a timestamp, a counter, a hash) is different on the
+  // next visit, so a path that starts there would find nothing when the pictures are taken.
+  const madeAtRunTime = (id) => /\d{4,}/.test(id) || /(^|[-_])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}($|[-_])/i.test(id) || /^(ember\d|radix-|headlessui-|react-select-|mui-\d|el-id-)/.test(id);
   function isUniqueId(el) {
-    if (!el.id || !/^[A-Za-z][\w-]*$/.test(el.id)) return false;
+    if (!el.id || !/^[A-Za-z][\w-]*$/.test(el.id) || madeAtRunTime(el.id)) return false;
     const rootNode = el.getRootNode();
     return rootNode.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1;
   }

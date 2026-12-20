@@ -18,6 +18,10 @@ node <skill>/scripts/tokens-to-css.mjs <path>/design.tokens.json --out <path>/to
 
 That gives CSS custom properties: `color.brand.primary` becomes `--color-brand-primary`, a shadow is one property, a typography token is one property per part plus a `font` shorthand. Load the file the way the project loads its styles.
 
+The tokens file now lives in the project. From here on, tell `design.mjs map` where: `--tokens <path>/design.tokens.json`. Without it the names are no longer checked against the tokens.
+
+Both files are committed. Say in `DESIGN.md` that the custom properties are generated from the tokens file with the converter of the ui-unify skill (by its name, not by a path on this machine), and that whoever changes a token without that converter changes both files by hand. Do not copy the converter into the project.
+
 If the project has its own mechanism (preprocessor variables, a theme object, a utility-class configuration), produce that format from the tokens instead, in the project's own way. The rule is one source of truth and no hand-edited copies. Note in `DESIGN.md` how to regenerate.
 
 ## 2. Shared parts
@@ -39,7 +43,7 @@ One page that shows every shared part in every variant and state, using the real
 - Add it the way the project normally adds a page.
 - Keep it out of production in the way agreed in stage 5.
 - Group by part. Show states that need interaction statically where possible (a forced class or attribute), so one screenshot shows them.
-- Include the tokens: color swatches with names, the type scale, spacing, radii, shadows.
+- Include the tokens: color swatches with names, the type scale, spacing, radii, shadows. Let the page take them from the custom properties it loads (a few lines of script that list them, where the project has no build step) rather than writing names and values into the markup, so a token added later shows up by itself.
 - Text samples in the app's language at realistic lengths; if the app supports a right-to-left language, show one part in it.
 - The catalog and the descriptions in the tokens file are part of the project: write them in the language the project's own pages and code comments use. `DESIGN.md` stays in the user's language.
 - Before you show it, tick off every state line in `design/parts.md` against the page. A count of sections does not catch a missing state.
@@ -52,11 +56,11 @@ Add the catalog to `config.json` as a screen, then photograph it (with the login
 node <skill>/scripts/capture.mjs pages --only catalog --tag build
 ```
 
-The picture is always the whole page. For a close look at one part, open the page in the capture browser yourself or enlarge the picture.
+The picture is always the whole page. A catalog is long: add `--slices` to get it one window at a time as well (`catalog-build-part01.png`, ...), and read those.
 
 Look at the picture yourself first, next to the approved mock-ups and the adopted originals. Fix what is off before asking.
 
-Then ask the user to open the catalog page in the running app and check it. **Stop until they approve.** Corrections here are cheap; after replacement they are not. If they change their mind about a design, go back to stage 4 for that part only.
+Then ask the user to open the catalog page in the running app and check it. **Stop until they approve.** Corrections here are cheap; after replacement they are not. If they change their mind about a design, go back to stage 4 for that part only. Whatever a correction changes in a part goes into `design/parts.md` as well, so the specification stays what was built.
 
 Move `design/DESIGN.md` into the project (or apply the approved diff).
 

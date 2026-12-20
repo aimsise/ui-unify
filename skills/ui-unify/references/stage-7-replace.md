@@ -4,9 +4,9 @@ Goal: every screen uses the shared parts and tokens, and the user has seen and a
 
 ## Order
 
-Work through `design/parts.md` from the part with the most uses to the least; within a part, screen by screen. Values (colors, spacing) that are not inside a replaced part come last, by `design/migration.json`.
+Work through `design/parts.md` from the part with the most uses to the least; within a part, screen by screen. Values (colors, spacing) that are not inside a replaced part come last, by `design/migration.json`. The keys of the map are the values as the browser computes them, and a style sheet rarely spells them that way: `13.6px` is `.85rem` there, `#ffffff80` is `rgba(255, 255, 255, .5)`, `#ffffff` is `#fff`. Find the spellings by searching, with a throwaway script in `.local/ui-unify/work/` when the file is large. A rule that serves both a part that stays and an exception is split in two, or left as it is and marked `ui-exception:` with the reason. Where the map gives one token per role for a value (`{ "border": "...", "text": "...", "*": "..." }`), take the one for the property you are replacing, and `"*"` for anything else.
 
-**When old and new cannot share a page.** If the shared parts keep the class or component names of the old ones, a page that loads both gets a mixture. Then a screen can only switch as a whole: go screen by screen instead, all parts of a screen at once, starting with the screen that uses the most shared parts and going down from there, and tell the user that this is the order. "Going faster" below then means all remaining screens at once.
+**When old and new cannot share a page.** If the shared parts keep the class or component names of the old ones, a page that loads both gets a mixture. The same holds with the direction "renew": the base of a page (its font, background and text color) changes with the first shared part, so a page half old and half new shows a look nobody chose. Then a screen can only switch as a whole: go screen by screen instead, all parts of a screen at once, starting with the screen that uses the most shared parts and going down from there, and tell the user that this is the order. "Going faster" below then means all remaining screens at once. Where even that is impossible because every screen is drawn from one shared frame or takes its look from one style sheet (most single-page apps, most sites built on a CSS framework), switch all screens in one change: say so before you start, and still show each screen with its own before and after pictures, one item per screen, so the user answers screen by screen.
 
 Leave alone:
 
@@ -14,16 +14,24 @@ Leave alone:
 - everything still **undecided**;
 - changes in **behavior** (flagged in stage 4 or 5). Do those as their own pieces of work after the look-only replacement, each agreed with the user, because they need testing that a picture cannot give. Behavior changes when the way to get a task done changes (a dialog becomes a side panel, a step is added or taken away). One more way to do the same thing (a close button on a dialog that already had "Cancel") is a change of look.
 
-Leaving something alone can take work: once a screen no longer loads the old styles, whatever was left alone on it loses its look. Copy the rules it still needs to a place that is clearly its own (the page, or a file named for it), mark them as a deliberate exception for the check in stage 8, and list the item in `DESIGN.md` as put off, so the rules there do not claim more than is true.
+Leaving something alone can take work: once a screen no longer loads the old styles, whatever was left alone on it loses its look. Three things, all of them:
+
+1. copy the rules it still needs to a place that is clearly its own (the page, or a file named for it);
+2. mark them as a deliberate exception with a comment that starts with a fixed word, `ui-exception: <reason>` unless the project has its own convention (the check of stage 8 skips what is marked this way);
+3. list the item in `DESIGN.md` as put off, so the rules there do not claim more than is true.
+
+The same holds where the old styles stay loaded but the markup around the exception changes: an exception that sits inside a replaced part (a title inside a replaced dialog) loses its look when the old selector no longer matches it. Give it a rule of its own in the same way. One mark covers one rule: put it on the line above the rule or on its first line, and write the check of stage 8 so that it skips the whole rule.
 
 ## One screen at a time
 
 For each screen:
 
 1. **Before picture**: `node <skill>/scripts/capture.mjs pages --only <screen> --tag before`. If a change for this screen touches a file other screens load, take the before pictures of all remaining screens first.
-2. **Replace** the old parts and values on that screen with the shared ones. Remove the old definitions only when nothing else uses them; search to be sure.
-3. **Run the project's own checks**: tests, type check, lint, build. Fix what you broke.
-4. **After picture**: `node <skill>/scripts/capture.mjs pages --only <screen> --tag after`
+2. **Replace** the old parts and values on that screen with the shared ones. Remove the old definitions only when nothing else uses them; search to be sure. When the markup or the class names change, two things outside the styles depend on the old ones, and neither fails loudly:
+   - the app's own scripts that find elements by class or structure (`querySelectorAll('.row-delete')`, a tab switcher): before you rename anything, list every place the scripts look elements up (`querySelector`, `getElementsByClassName`, `closest`, `matches`, `classList`) and go through the list for each class you rename or remove, then try the screen's actions afterwards. Searching for the names you expect misses the ones you did not think of;
+   - `config.json` in the workspace: the `steps`, `waitFor` and `scope` of this screen and the selectors of the sign-in. Update them, or the after picture shows a different state than the before picture, or none.
+3. **Run the project's own checks**: tests, type check, lint, build. Fix what you broke. Where the project has no tests for what you touched, operate it yourself in the running app: open and close the dialog, switch the tabs, send the form into its error state.
+4. **After picture**: `node <skill>/scripts/capture.mjs pages --only <screen> --tag after --same-as before`. If it answers "same as before", nothing on the screen changed: the edit did not arrive (a file not saved, a stylesheet not loaded), so find out why before going on.
 5. **Look at both yourself.** Anything that moved or changed and should not have is yours to fix before the user sees it.
 6. **Show the user.** Add the screen to `proposals.json` as an item with one option that carries the two pictures:
 
@@ -46,6 +54,12 @@ For each screen:
 
 7. **Stop until they approve that screen.** On `revise`, fix, take a new after picture with a new tag (`after-2`), add a round, and ask again. On `revert`, undo the change on that screen and ask how they want it handled.
 
+   A fix often touches a file that screens already approved load as well. Photograph those again and let the command compare: `capture.mjs pages --only <approved screens> --tag recheck --same-as after`. "Same" needs nothing more. For each one that differs, look at both pictures; if the difference can be seen, show the screen to the user again.
+
+When they approve, close the item yourself: set its `status` to `"decided"` and `decided` to `{ "round": <the round approved>, "option": "A" }` in `proposals.json`, and copy their answer into that round's `feedback`, as for a design proposal (see `data-formats.md`). `status.mjs` then stops listing it as waiting.
+
+A correction that changes what a part is (a border added, more room under a heading) also goes into `design/parts.md`, and into `DESIGN.md` where that describes it: the next session works from those files, not from this conversation.
+
 Record progress in `state.json` under `parts`, for example `"button-01": "replaced on orders, order-detail; 3 screens left"`, so a resume knows where things stand.
 
 ## Going faster
@@ -64,7 +78,7 @@ When asked to commit while a screen is still open, commit the approved screens o
 
 ## When a screen cannot be captured
 
-Screens that were missed in the inventory (no permission, needs real data) cannot get pictures. Tell the user which they are before changing them, and ask them to check those by hand.
+Screens that were missed in the inventory (no permission, needs real data) cannot get pictures. Tell the user which they are before changing them, and ask them to check those by hand. If you can get pictures of such a screen another way, you may put them into a `replace-` item like any others (the page shows whatever `before` and `after` name); the check by hand is still asked for.
 
 ## Done when
 

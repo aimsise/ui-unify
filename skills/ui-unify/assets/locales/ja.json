@@ -32,6 +32,7 @@
   "export.help.feedback": "ダウンロードした feedback.json を作業フォルダ(.local/ui-unify)に置き、AIに終わったことを伝えてください。",
   "coverage": "{total} 画面中 {done} 画面を撮影",
   "coverage.missed": "未撮影の画面 {n}",
+  "coverage.leftOut": "意図的に撮らなかったもの {n}",
   "progress": "{total} 件中 {done} 件を選択済み",
   "problems": "要修正 {n} 件。",
 

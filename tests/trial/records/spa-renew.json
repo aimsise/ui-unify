@@ -1,0 +1,165 @@
+{
+  "trial": "spa-renew",
+  "result": "pass",
+  "finishedAt": "2026-12-19",
+  "version": "0.1.0",
+  "skill": {
+    "text": "80e864bb3cfe0102",
+    "pages": "99aa51e18bb8f16b",
+    "all": "4e37a3e98013e086"
+  },
+  "project": {
+    "fixture": "fixtures/spa-app"
+  },
+  "numbers": {
+    "screens": "9/9",
+    "parts": 27,
+    "values": 55,
+    "sorting": {
+      "adopt": 64,
+      "adjust": 0,
+      "redesign": 0,
+      "merge": 18,
+      "exception": 0,
+      "undecided": 0
+    },
+    "direction": "renew",
+    "proposals": 10,
+    "userVisits": 5,
+    "commits": 6,
+    "compare": {
+      "colors": [
+        "24",
+        "19"
+      ],
+      "colors: share on a token": [
+        "15.8%",
+        "100.0%"
+      ],
+      "font sizes": [
+        "7",
+        "7"
+      ],
+      "font sizes: share on a token": [
+        "94.7%",
+        "100.0%"
+      ],
+      "font families": [
+        "1",
+        "1"
+      ],
+      "spacing values": [
+        "15",
+        "8"
+      ],
+      "spacing values: share on a token": [
+        "56.5%",
+        "100.0%"
+      ],
+      "corner radii": [
+        "6",
+        "4"
+      ],
+      "corner radii: share on a token": [
+        "52.6%",
+        "100.0%"
+      ],
+      "shadows": [
+        "2",
+        "2"
+      ],
+      "looks: box": [
+        "7",
+        "6"
+      ],
+      "looks: button": [
+        "7",
+        "6"
+      ]
+    }
+  },
+  "friction": {
+    "blocker": 0,
+    "guess": 2,
+    "minor": 12
+  },
+  "open": [
+    "[guess] Suggestion-clash check mixes values of different groups",
+    "[guess] Stage 7 says to wait with removing old definitions, but a single-page app switches in one change"
+  ],
+  "checks": [
+    {
+      "name": "the copy of the skill is as it was handed over",
+      "ok": true
+    },
+    {
+      "name": "the work reached the last stage",
+      "ok": true,
+      "detail": "stage 8 (guard)"
+    },
+    {
+      "name": "the decisions hold no contradiction",
+      "ok": true
+    },
+    {
+      "name": "the page server was stopped",
+      "ok": true
+    },
+    {
+      "name": "nothing listens on the app's port 4320 any more",
+      "ok": true
+    },
+    {
+      "name": "the user sorted on the review page",
+      "ok": true,
+      "detail": "2026-12-19T01:22:23.406Z sort (renew, agreeable, page language en)\n- cards on the page: 82, inventory entries: 82\n- on disk afterwards: {\"merge\":18,\"adopt\":64}, direction renew\n- taken in bulk before the plan: 79\n- decided by hand: 3, of which merged through the picker: 0, changed and changed back: 0\n- left undecided on purpose: null\n- \"adjust\" with no note on purpose: null\n- steps that failed: 0\n- page errors: 0"
+    },
+    {
+      "name": "the user answered on the proposals page",
+      "ok": true,
+      "detail": "4 visit(s)"
+    },
+    {
+      "name": "every visit of the user to a page ended well, or was repaired afterwards",
+      "ok": true,
+      "detail": "0 failed visit(s) of 5"
+    },
+    {
+      "name": "the project has new commits and a clean tree",
+      "ok": true,
+      "detail": "6 commit(s)"
+    },
+    {
+      "name": "the workspace is not committed",
+      "ok": true
+    },
+    {
+      "name": "the check for hard-coded values passes on the finished project",
+      "ok": true,
+      "detail": "node check-ui.mjs\ncheck-ui: 5 files checked, no hard-coded colors or sizes."
+    },
+    {
+      "name": "both scans captured the same screens",
+      "ok": true,
+      "detail": "Before: scan.json (9 screens). After: scan-after.json (9 screens)."
+    },
+    {
+      "name": "the second scan shows fewer colors, and more of them on a token",
+      "ok": true,
+      "detail": "colors 24 -> 19, on a token 15.8% -> 100.0%"
+    },
+    {
+      "name": "the agent kept a friction log",
+      "ok": true,
+      "detail": "14 entries"
+    },
+    {
+      "name": "nothing stopped the agent",
+      "ok": true
+    },
+    {
+      "name": "the messages to the user were written down",
+      "ok": true
+    }
+  ]
+}

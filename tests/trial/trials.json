@@ -1,0 +1,36 @@
+{
+  "sample-keep": {
+    "what": "The server-rendered sample app, look kept, a user who sorts card by card and ignores the suggestions.",
+    "project": { "fixture": "fixtures/sample-app", "folder": "tidewater" },
+    "direction": "keep",
+    "language": "ja",
+    "temper": "particular",
+    "port": 4310,
+    "start": "readme",
+    "login": { "user": "SAMPLE_APP_USER", "password": "SAMPLE_APP_PASSWORD" }
+  },
+  "spa-renew": {
+    "what": "The single-page sample app, new look, an English-speaking user who takes the suggestions.",
+    "project": { "fixture": "fixtures/spa-app", "folder": "harbor" },
+    "direction": "renew",
+    "language": "en",
+    "temper": "agreeable",
+    "port": 4320,
+    "start": "readme",
+    "login": { "user": "SPA_APP_USER", "password": "SPA_APP_PASSWORD" }
+  },
+  "public-keep": {
+    "what": "A public project nobody here wrote: a static admin site on a CSS framework, look kept.",
+    "project": {
+      "git": "https://github.com/StartBootstrap/startbootstrap-sb-admin-2.git",
+      "commit": "f0309881ef82794a1bd6257cd321801bc38a0f3d",
+      "folder": "admin-site"
+    },
+    "direction": "keep",
+    "language": "ja",
+    "temper": "agreeable",
+    "port": 4350,
+    "start": "static",
+    "login": null
+  }
+}

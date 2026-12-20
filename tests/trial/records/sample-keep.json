@@ -1,0 +1,183 @@
+{
+  "trial": "sample-keep",
+  "result": "pass",
+  "finishedAt": "2026-12-19",
+  "version": "0.1.0",
+  "skill": {
+    "text": "80e864bb3cfe0102",
+    "pages": "99aa51e18bb8f16b",
+    "all": "4e37a3e98013e086"
+  },
+  "project": {
+    "fixture": "fixtures/sample-app"
+  },
+  "numbers": {
+    "screens": "10/11",
+    "parts": 68,
+    "values": 153,
+    "sorting": {
+      "adopt": 120,
+      "adjust": 2,
+      "redesign": 2,
+      "merge": 51,
+      "exception": 46,
+      "undecided": 0
+    },
+    "direction": "keep",
+    "proposals": 12,
+    "userVisits": 6,
+    "commits": 5,
+    "compare": {
+      "colors": [
+        "92",
+        "67"
+      ],
+      "colors: share on a token": [
+        "86.0%",
+        "96.0%"
+      ],
+      "font sizes": [
+        "16",
+        "16"
+      ],
+      "font sizes: share on a token": [
+        "98.6%",
+        "98.6%"
+      ],
+      "font families": [
+        "6",
+        "4"
+      ],
+      "spacing values": [
+        "20",
+        "16"
+      ],
+      "spacing values: share on a token": [
+        "92.3%",
+        "98.9%"
+      ],
+      "corner radii": [
+        "9",
+        "7"
+      ],
+      "corner radii: share on a token": [
+        "90.8%",
+        "94.8%"
+      ],
+      "shadows": [
+        "10",
+        "8"
+      ],
+      "looks: button": [
+        "24",
+        "19"
+      ],
+      "looks: link": [
+        "12",
+        "11"
+      ],
+      "looks: badge": [
+        "9",
+        "5"
+      ],
+      "looks: input": [
+        "5",
+        "4"
+      ],
+      "looks: header": [
+        "2",
+        "3"
+      ],
+      "looks: nav": [
+        "1",
+        "2"
+      ]
+    }
+  },
+  "friction": {
+    "blocker": 0,
+    "guess": 4,
+    "minor": 10
+  },
+  "open": [
+    "[guess] Value suggestions clash across groups when two groups share a value text",
+    "[guess] A changed `capture` target in `curation.json` makes the next round see the old cluster as a new item",
+    "[guess] \"Going faster\" needs a yes, but the answer sheet only had a general \"leave it to you\"",
+    "[guess] Stage 7: the order of \"values last\" versus \"old definitions removed at the end\" is easy to get wrong"
+  ],
+  "checks": [
+    {
+      "name": "the copy of the skill is as it was handed over",
+      "ok": true
+    },
+    {
+      "name": "the work reached the last stage",
+      "ok": true,
+      "detail": "stage 8 (guard)"
+    },
+    {
+      "name": "the decisions hold no contradiction",
+      "ok": true
+    },
+    {
+      "name": "the page server was stopped",
+      "ok": true
+    },
+    {
+      "name": "nothing listens on the app's port 4310 any more",
+      "ok": true
+    },
+    {
+      "name": "the user sorted on the review page",
+      "ok": true,
+      "detail": "2026-12-19T01:25:06.163Z sort (keep, particular, page language ja)\n- cards on the page: 221, inventory entries: 221\n- on disk afterwards: {\"adopt\":106,\"exception\":63,\"merge\":47,\"redesign\":2,\"adjust\":2}, direction keep\n- taken in bulk before the plan: 0\n- decided by hand: 220, of which merged through the picker: 47, changed and changed back: 3\n- left undecided on purpose: button-13\n- \"adjust\" with no note on purpose: badge-03\n- steps that failed: 0\n- page errors: 0"
+    },
+    {
+      "name": "the user answered on the proposals page",
+      "ok": true,
+      "detail": "5 visit(s)"
+    },
+    {
+      "name": "every visit of the user to a page ended well, or was repaired afterwards",
+      "ok": true,
+      "detail": "0 failed visit(s) of 6"
+    },
+    {
+      "name": "the project has new commits and a clean tree",
+      "ok": true,
+      "detail": "5 commit(s)"
+    },
+    {
+      "name": "the workspace is not committed",
+      "ok": true
+    },
+    {
+      "name": "the check for hard-coded values passes on the finished project",
+      "ok": true,
+      "detail": "node scripts/check-ui.mjs\nok: no hard-coded colors or sizes in 12 files."
+    },
+    {
+      "name": "both scans captured the same screens",
+      "ok": true,
+      "detail": "Before: scan.json (10 screens). After: scan-after.json (10 screens)."
+    },
+    {
+      "name": "the second scan shows fewer colors, and more of them on a token",
+      "ok": true,
+      "detail": "colors 92 -> 67, on a token 86.0% -> 96.0%"
+    },
+    {
+      "name": "the agent kept a friction log",
+      "ok": true,
+      "detail": "14 entries"
+    },
+    {
+      "name": "nothing stopped the agent",
+      "ok": true
+    },
+    {
+      "name": "the messages to the user were written down",
+      "ok": true
+    }
+  ]
+}

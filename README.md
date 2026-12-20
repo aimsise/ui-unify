@@ -6,11 +6,12 @@ Apps grow. After a few years there are six kinds of primary button, ninety color
 
 It is written in the open [Agent Skills](https://agentskills.io) format and does not depend on any particular agent, programming language or framework. No component workshop tool is needed.
 
-> **Status: beta.** Two things are still open before that label comes off: no person has yet sorted the inventory of a real project on the page from start to finish, and the one project from outside this repository that went through all eight stages is a static admin template, not an app in daily use. Expect rough edges, and please [open an issue](../../issues) when you hit one. What has been checked:
+> **Status: beta.** One thing is still open before that label comes off: the one project from outside this repository that went through all eight stages is a static admin template, not an app in daily use. Expect rough edges, and please [open an issue](../../issues) when you hit one. What has been checked:
 >
 > - **The scripts and both pages**: the browser runs described under [Development](#development) pass on Linux, macOS and Windows on every pull request. They cover a server-rendered sample app, a single-page one, a generated app with 320 distinct looks, and two public projects (an admin template of 103 pages and a single-page admin demo of 46 routes, some 1,000 and 390 entries; these two run on Linux).
 > - **The text**: three trials, on the text as it is now. In each, an agent that had never seen the skill followed all eight stages from the guides alone while a script played the user on the real pages, and the result was judged from what was left on disk. They cover both sample apps, both directions ("keep the current feel" and "start fresh"), both page languages, a user who takes the suggestions and one who sorts every card by hand. `tests/trial/records/` has the outcome of each, including what the agent could only get past by guessing.
 > - **A project that is not ours**: one of those trials ran on a public admin site built on a CSS framework. It came through unbroken, with a modest result: 30 colors became 24, and the share of color uses that sit on a token rose from 50% to 83%. The guides say less about styles that come from a framework than about a project's own, and the trial's record lists what was missing.
+> - **A person at the page**: one person sorted the inventory of that admin site on the review page from start to finish, all 158 entries, in about half an hour. The record in `tests/trial/records/person.json` has the numbers and what got in the way.
 
 ## How it goes
 

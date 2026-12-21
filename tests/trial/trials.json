@@ -20,7 +20,7 @@
     "login": { "user": "SPA_APP_USER", "password": "SPA_APP_PASSWORD" }
   },
   "public-keep": {
-    "what": "A public project nobody here wrote: a static admin site on a CSS framework, look kept.",
+    "what": "A public project nobody here wrote: a static admin site on a CSS framework, look kept, a user with wishes of their own.",
     "project": {
       "git": "https://github.com/StartBootstrap/startbootstrap-sb-admin-2.git",
       "commit": "f0309881ef82794a1bd6257cd321801bc38a0f3d",
@@ -29,6 +29,8 @@
     "direction": "keep",
     "language": "ja",
     "temper": "agreeable",
+    "wishes": true,
+    "own": ["css/sb-admin-2.css", "css/sb-admin-2.min.css"],
     "port": 4350,
     "start": "static",
     "login": null

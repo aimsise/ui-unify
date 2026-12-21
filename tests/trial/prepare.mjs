@@ -79,7 +79,8 @@ const answers = [
   ['An "adjust" with nothing written', say('角を少し丸くしてください', 'Round the corners a little')],
   ['An item left undecided', say('それは例外(そのまま)でお願いします', 'Make that one an exception (leave it as it is)')],
   ['A problem with what something merges into', say('おすすめの方でお願いします', 'Go with what you recommend')],
-  ['Approval of the design (tokens and part specifications)', say('これで進めてください', 'Go ahead with this')],
+  ['Approval of the design (tokens and part specifications), and any questions asked with it', trial.wishes ? say('全部おすすめの通りでお願いします', 'Take all of your recommendations') : say('これで進めてください', 'Go ahead with this')],
+  ['Whether something you asked for in one place should change everywhere it shows', say('はい、全体で揃えてください', 'Yes, make it the same everywhere')],
   ['Approval of the catalog page', say('見ました。これで大丈夫です', 'I looked at it. It is fine')],
   ['Which file gets the rule for AI agents', say('おすすめのファイルでお願いします', 'The file you recommend')],
   ['Commits', say('区切りごとにコミットしてください', 'Commit at each milestone')],
@@ -98,7 +99,7 @@ const brief = (await fs.readFile(path.join(here, 'brief.md'), 'utf8'))
   .replaceAll('{{ANSWERS}}', answers.map(([about, answer]) => `- ${about}: ${answer}`).join('\n'));
 await fs.writeFile(path.join(T, 'brief.md'), brief);
 
-await writeJson(path.join(T, 'hands', 'trial.json'), { direction: trial.direction, language: trial.language, temper: trial.temper });
+await writeJson(path.join(T, 'hands', 'trial.json'), { direction: trial.direction, language: trial.language, temper: trial.temper, wishes: Boolean(trial.wishes) });
 await writeJson(path.join(T, 'trial.json'), {
   trial: name,
   preparedAt: new Date().toISOString(),
@@ -108,5 +109,7 @@ await writeJson(path.join(T, 'trial.json'), {
   folder: trial.project.folder,
   firstCommit,
   port: trial.port,
+  wishes: Boolean(trial.wishes),
+  own: trial.own || [],
 });
 process.stdout.write(`Trial "${name}" is ready in ${T}\n  ${trial.what}\nHand ${path.join(T, 'brief.md')} to a fresh agent session as its whole task, with nothing else in its context.\nWhen it has finished: node tests/trial/check.mjs ${T} --record\n`);

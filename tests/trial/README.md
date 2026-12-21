@@ -17,15 +17,17 @@ A record is bound to a fingerprint of the skill, so it cannot be carried over to
 
 ## The trials
 
-They are listed in `trials.json`. Between them they cover both kinds of app, both directions, both page languages, a user who takes the suggestions and one who sorts by hand, and a project that was not written for this repository.
+They are listed in `trials.json`. Between them they cover both kinds of app, both directions, both page languages, a user who takes the suggestions and one who sorts by hand, a user with wishes of their own, and a project that was not written for this repository.
 
 | Trial | Project | Direction | User |
 |---|---|---|---|
 | `sample-keep` | `fixtures/sample-app` (server-rendered, sign-in) | keep | Japanese; sorts card by card, ignores the suggestions, changes their mind |
 | `spa-renew` | `fixtures/spa-app` (single-page, session in the tab) | renew | English; takes the suggestions |
-| `public-keep` | a public static admin site built on a CSS framework, pinned to one commit and fetched when the trial is prepared | keep | Japanese; takes the suggestions |
+| `public-keep` | a public static admin site built on a CSS framework, pinned to one commit and fetched when the trial is prepared | keep | Japanese; takes the suggestions, and has wishes of their own |
 
 The public project is served as it is. Nothing of it is installed or built.
+
+The wishes are what the first person to go through all eight stages did, and what the scripted users had never done: a note that asks for a value the app does not have ("this color, just a little darker"), a comment on one screen about something every screen uses, and "take all of your recommendations" as the answer to a set of questions. A way a person used the pages that no trial covers is added to a trial here.
 
 ## Running one
 
@@ -51,6 +53,9 @@ This judges the trial from what is on disk, not from the agent's report, and wri
 - the project has new commits and a clean tree, and the workspace is not committed;
 - the check for hard-coded values that the agent added passes;
 - a second scan captured the same screens as the first and shows no more colors than before, with a larger share of them on a token;
+- the values the user merged away or changed are gone from the screens (a quarter of their uses may remain, for the exceptions);
+- a style sheet the trial names as the project's own was edited where it is, not covered by a second one;
+- where the user has wishes: the color they asked to change has changed, and their comment about something shared brought the other screens back for another look;
 - the agent's friction log has no entry marked `blocker`;
 - the local server and the app are stopped.
 

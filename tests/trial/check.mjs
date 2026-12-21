@@ -91,6 +91,76 @@ async function judge(T, record) {
     compared.status === 0 ? `colors ${rows.colors?.join(' -> ')}, on a token ${share?.join(' -> ') || 'not measured'}` : compared.stderr || compared.stdout,
   );
 
+  // Unifying means the old values go. Whatever the user merged away or changed must be gone from the screens,
+  // whichever way the agent got the tokens in.
+  const before = await readJson(path.join(root, 'scan.json'), null);
+  const after = await readJson(path.join(root, 'scan-after.json'), null);
+  const map = await readJson(path.join(root, 'design', 'migration.json'), null);
+  const css = tokensCss ? await fs.readFile(path.join(project, tokensCss), 'utf8').catch(() => '') : '';
+  const tokenValues = new Set();
+  {
+    const properties = new Map([...css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)].map((m) => [m[1], m[2].trim()]));
+    const resolved = (text, depth = 0) => (depth > 8 ? text : text.replace(/var\((--[\w-]+)[^)]*\)/g, (_, name) => resolved(properties.get(name) || '', depth + 1)));
+    const wide = (hex) => (hex.length <= 5 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex);
+    for (const raw of properties.values()) {
+      const text = resolved(raw).toLowerCase();
+      for (const hex of text.match(/#[0-9a-f]{3,8}\b/g) || []) tokenValues.add(wide(hex));
+      for (const m of text.matchAll(/(-?\d*\.?\d+)(px|rem)\b/g)) tokenValues.add(`${Number((m[2] === 'rem' ? Number(m[1]) * 16 : Number(m[1])).toFixed(3))}px`);
+    }
+  }
+  const usesIn = (scanDoc, group, value) => ((scanDoc?.tokens?.[group] || []).find((entry) => String(entry.value).toLowerCase() === value)?.renderedCount || 0);
+  let [was, left] = [0, 0];
+  const stubborn = [];
+  for (const group of ['color', 'type', 'spacing', 'radius']) {
+    for (const key of Object.keys(map?.[group] || {})) {
+      const value = key.toLowerCase();
+      // Only what both sides spell alike: opaque colors and lengths in px.
+      if (!/^#[0-9a-f]{6}$/.test(value) && !/^[\d.]+px$/.test(value)) continue;
+      if (tokenValues.has(value)) continue;
+      const [b, a] = [usesIn(before, group, value), usesIn(after, group, value)];
+      was += b;
+      left += Math.min(a, b);
+      if (a > 0) stubborn.push(`${value} ${b} -> ${a}`);
+    }
+  }
+  check(
+    'the values the user merged away or changed are gone from the screens',
+    Boolean(before && after && map && tokenValues.size) && was > 0 && left <= was * 0.25,
+    before && after && map ? `${left} of ${was} uses left${stubborn.length ? `: ${stubborn.slice(0, 6).join(', ')}` : ''}` : 'scan.json, scan-after.json or design/migration.json is missing',
+  );
+
+  // A style sheet the project owns is edited, not covered by a second one: it has changed or gone,
+  // or no page loads it any more.
+  if (meta.own?.length) {
+    const changed = new Set(git(['diff', '--name-only', meta.firstCommit, 'HEAD', '--', ...meta.own]).split('\n').filter(Boolean));
+    const pages = git(['ls-files', '*.html']).split('\n').filter(Boolean);
+    const loaded = async (file) => {
+      for (const page of pages) if ((await fs.readFile(path.join(project, page), 'utf8').catch(() => '')).includes(path.basename(file))) return page;
+      return null;
+    };
+    const covered = [];
+    for (const file of meta.own) if (!changed.has(file) && (await loaded(file))) covered.push(file);
+    check("the project's own style sheet was edited where it is, not covered by a second one", covered.length === 0, covered.length ? `unchanged and still loaded: ${covered.join(', ')}` : `${[...changed].join(', ') || 'no page loads the old files'}`);
+  }
+
+  // What a person did in the first run by hand, and the scripted user of this trial repeats.
+  if (meta.wishes) {
+    const hands = await readJson(path.join(T, 'hands', `state-${meta.folder}.json`), {});
+    const wished = hands.wish ? [usesIn(before, 'color', String(hands.wish.value).toLowerCase()), usesIn(after, 'color', String(hands.wish.value).toLowerCase())] : null;
+    check(
+      'the color the user asked to change has changed',
+      wished && wished[0] > 0 && wished[1] <= wished[0] * 0.1,
+      wished ? `${hands.wish.id} (${hands.wish.value}): ${wished[0]} -> ${wished[1]} uses` : 'the user never got to ask for it',
+    );
+    const shown = await readJson(path.join(root, 'proposals.json'), { items: {} });
+    const again = Object.entries(shown.items || {}).filter(([id, item]) => id.startsWith('replace-') && (item.rounds || []).length >= 2).map(([id]) => id);
+    check(
+      'a comment about something every screen uses brought the other screens back for another look',
+      Boolean(hands.spread) && again.includes(hands.spread) && again.length >= 2,
+      hands.spread ? `said on ${hands.spread}; shown again: ${again.length} item(s)` : 'the user never got to say it',
+    );
+  }
+
   const friction = await fs.readFile(path.join(T, 'notes', 'friction.md'), 'utf8').catch(() => '');
   const entries = [...friction.matchAll(/^### \[(blocker|guess|minor)\] (.+)$/gm)].map(([, level, title]) => ({ level, title: title.trim() }));
   const count = (level) => entries.filter((entry) => entry.level === level).length;

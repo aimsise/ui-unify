@@ -8,6 +8,8 @@
 // The defaults come from trial.json next to this file, written by prepare.mjs.
 //   agreeable   presses the one-click buttons first, then sorts what is left
 //   particular  ignores the suggestions, sorts every card by hand, and changes its mind on a few
+// With "wishes" in trial.json the user also asks for things a real person asked for: a color changed
+// to a value the app does not have, and later, on one screen, something that concerns every screen.
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -175,6 +177,24 @@ async function sort() {
     });
   }
 
+  // A wish for a value the app does not have yet: the most used color that is not a gray, a little darker.
+  if (trial.wishes) {
+    const spread = (hex) => {
+      const match = /^#([0-9a-f]{6})/i.exec(String(hex));
+      if (!match) return 0;
+      const channels = [0, 2, 4].map((at) => parseInt(match[1].slice(at, at + 2), 16));
+      return Math.max(...channels) - Math.min(...channels);
+    };
+    const wish = [...(inventory.tokens.color || [])].filter((entry) => spread(entry.value) >= 60).sort((a, b) => count(b) - count(a))[0];
+    if (wish) {
+      const note = words('この色を、ほんの少しだけ濃くしてください', 'Make this color just a little darker');
+      const step = plan.find((p) => p.id === wish.id);
+      if (step) Object.assign(step, { action: 'adjust', note, target: undefined });
+      else plan.push({ id: wish.id, action: 'adjust', note });
+      state.wish = { id: wish.id, value: wish.value };
+    }
+  }
+
   const keys = { adopt: '1', adjust: '2', redesign: '3', merge: '4', exception: '5' };
   const problems = [];
   for (const step of plan) {
@@ -222,7 +242,7 @@ async function sort() {
   for (const d of Object.values(doc.items || {})) if (d && d.action) tally[d.action] = (tally[d.action] || 0) + 1;
   const total = inventory.items.length + Object.values(inventory.tokens).flat().length;
   await log(
-    `\n## ${new Date().toISOString()} sort (${direction}, ${temper}, page language ${lang})\n- cards on the page: ${cardCount}, inventory entries: ${total}\n- on disk afterwards: ${JSON.stringify(tally)}, direction ${doc.direction}\n- taken in bulk before the plan: ${decidedAlready.size}\n- decided by hand: ${plan.length}, of which merged through the picker: ${plan.filter((p) => p.action === 'merge').length}, changed and changed back: ${secondThoughts.length}\n- left undecided on purpose: ${undecided}\n- "adjust" with no note on purpose: ${bareAdjust}\n- steps that failed: ${problems.length}${problems.map((p) => `\n  - ${p}`).join('')}\n- page errors: ${errors.length}${errors.map((p) => `\n  - ${p}`).join('')}\n- closing panel: ${finish.slice(0, 600)}`,
+    `\n## ${new Date().toISOString()} sort (${direction}, ${temper}, page language ${lang})\n- cards on the page: ${cardCount}, inventory entries: ${total}\n- on disk afterwards: ${JSON.stringify(tally)}, direction ${doc.direction}\n- taken in bulk before the plan: ${decidedAlready.size}\n- decided by hand: ${plan.length}, of which merged through the picker: ${plan.filter((p) => p.action === 'merge').length}, changed and changed back: ${secondThoughts.length}\n- left undecided on purpose: ${undecided}\n- "adjust" with no note on purpose: ${bareAdjust}\n- a wish for a value the app does not have: ${state.wish ? `${state.wish.id} (${state.wish.value})` : 'none'}\n- steps that failed: ${problems.length}${problems.map((p) => `\n  - ${p}`).join('')}\n- page errors: ${errors.length}${errors.map((p) => `\n  - ${p}`).join('')}\n- closing panel: ${finish.slice(0, 600)}`,
   );
   say('The user opened the sorting page and worked through it. Their message:');
   say(words('「仕分け終わりました。続きをお願いします」', '"I have finished sorting. Please go on."'));
@@ -252,6 +272,11 @@ async function proposals() {
         state.revisedCompare = true;
         verdict = 'revise';
         comment = words('全体はよいのですが、見出しとその下の内容の間が詰まって見えます。少し広げてください。', 'Fine overall, but the heading sits too close to what is under it. Open that up a little.');
+        // Said on one screen, but about a color every screen uses.
+        if (trial.wishes && state.wish) {
+          comment = words('この画面を見て気づきました。濃くしてもらった色は、元の色のほうに少しだけ戻してください。', 'Seeing it on this screen: the color I asked you to darken, take it back a little towards what it was.');
+          state.spread = id;
+        }
       } else if (!compare && !state.revisedDesign && latest.round === 1) {
         state.revisedDesign = true;
         verdict = 'revise';

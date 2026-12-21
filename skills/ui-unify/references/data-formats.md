@@ -389,6 +389,8 @@ Plain notes, one per line, each with the date and the user's own words where pos
 
 `design.mjs map` writes `design/migration.json` from the two: every kept value, everything merged into it and every added value, by group, each mapped to its token name (or to one name per role, as given). It is the map stage 7 replaces by and stage 8 searches with.
 
+`design.mjs apply <style sheet>... --json <file>` writes every place it found in the named style sheets as `{ map, written, files, places }`. Each place has `file`, `line`, `column`, `selector`, `property`, the `literal` as written, its `value` as the map spells it, `group`, `role`, `token`, `customProperty` and a `status`: `replace`, `not covered`, `token value`, `no token for this role`, `no custom property`, `ui-exception` or `shadow`. The file is for a script of your own that needs the places; nothing else reads it.
+
 ## Files exported by a page
 
 When a page is used without the server, "Export file" downloads `decisions.json` or `feedback.json` in the same shape, except that pictures are carried inside as `"dataUrl": "data:image/png;base64,..."` in place of `"file"`. `import.mjs` writes those pictures to `references/` and stores the normal form.

@@ -1,12 +1,12 @@
 {
   "trial": "public-keep",
   "result": "pass",
-  "finishedAt": "2026-12-19",
+  "finishedAt": "2026-12-20",
   "version": "0.1.0",
   "skill": {
-    "text": "80e864bb3cfe0102",
-    "pages": "99aa51e18bb8f16b",
-    "all": "4e37a3e98013e086"
+    "text": "426c1308fcd2ba72",
+    "pages": "d8f7d4af6305a8c7",
+    "all": "900283507d8dc42c"
   },
   "project": {
     "git": "https://github.com/StartBootstrap/startbootstrap-sb-admin-2.git",
@@ -14,36 +14,36 @@
   },
   "numbers": {
     "screens": "22/22",
-    "parts": 80,
+    "parts": 69,
     "values": 78,
     "sorting": {
-      "adopt": 98,
-      "adjust": 0,
+      "adopt": 97,
+      "adjust": 5,
       "redesign": 0,
-      "merge": 41,
-      "exception": 19,
+      "merge": 27,
+      "exception": 18,
       "undecided": 0
     },
     "direction": "keep",
     "proposals": 22,
-    "userVisits": 4,
+    "userVisits": 3,
     "commits": 3,
     "compare": {
       "colors": [
         "30",
-        "24"
+        "27"
       ],
       "colors: share on a token": [
-        "50.2%",
-        "82.8%"
+        "72.9%",
+        "85.8%"
       ],
       "font sizes": [
         "13",
-        "11"
+        "8"
       ],
       "font sizes: share on a token": [
-        "92.7%",
-        "95.1%"
+        "62.6%",
+        "99.8%"
       ],
       "font families": [
         "2",
@@ -51,15 +51,15 @@
       ],
       "spacing values": [
         "19",
-        "16"
+        "17"
       ],
       "spacing values: share on a token": [
         "92.4%",
-        "95.8%"
+        "95.7%"
       ],
       "corner radii": [
         "11",
-        "7"
+        "10"
       ],
       "corner radii: share on a token": [
         "61.5%",
@@ -67,24 +67,25 @@
       ],
       "shadows": [
         "3",
-        "2"
+        "3"
       ],
       "looks: box": [
         "79",
-        "76"
+        "75"
       ]
     }
   },
   "friction": {
     "blocker": 0,
-    "guess": 4,
-    "minor": 11
+    "guess": 5,
+    "minor": 12
   },
   "open": [
-    "[guess] Stages 5-7 give no model for a plain-CSS app whose screens all share one style sheet and whose \"parts\" are existing class names",
-    "[guess] The migration map cannot be applied mechanically to a stylesheet; no guidance or tool for the value-to-declaration step",
-    "[guess] Emitting only the changed declarations of a rule breaks the cascade",
-    "[guess] Scan cannot count hover/active/focus colors, but the guides want them found in stage 5, and there are dozens"
+    "[guess] Sorting guide: what to do with an \"adjust\" whose note is my own non-instruction wording",
+    "[guess] Stage 5 is very large and has no helper for the bulk of it",
+    "[guess] Exception parts that share classes with kept parts cannot keep their old values",
+    "[guess] Where to document that scss/ and gulpfile still hold old values",
+    "[guess] Stage 8 check for a project with no linter: which paths and which kinds of literal"
   ],
   "checks": [
     {
@@ -111,17 +112,17 @@
     {
       "name": "the user sorted on the review page",
       "ok": true,
-      "detail": "2026-12-19T01:23:00.057Z sort (keep, agreeable, page language ja)\n- cards on the page: 158, inventory entries: 158\n- on disk afterwards: {\"merge\":41,\"adopt\":98,\"exception\":19}, direction keep\n- taken in bulk before the plan: 156\n- decided by hand: 2, of which merged through the picker: 0, changed and changed back: 0\n- left undecided on purpose: null\n- \"adjust\" with no note on purpose: null\n- steps that failed: 0\n- page errors: 0"
+      "detail": "2026-12-20T14:19:55.110Z sort (keep, agreeable, page language ja)\n- cards on the page: 147, inventory entries: 147\n- on disk afterwards: {\"merge\":27,\"adopt\":97,\"adjust\":5,\"exception\":18}, direction keep\n- taken in bulk before the plan: 147\n- decided by hand: 1, of which merged through the picker: 0, changed and changed back: 0\n- left undecided on purpose: null\n- \"adjust\" with no note on purpose: null\n- a wish for a value the app does not have: color-04 (#4e73df)\n- steps that failed: 0"
     },
     {
       "name": "the user answered on the proposals page",
       "ok": true,
-      "detail": "3 visit(s)"
+      "detail": "2 visit(s)"
     },
     {
       "name": "every visit of the user to a page ended well, or was repaired afterwards",
       "ok": true,
-      "detail": "0 failed visit(s) of 4"
+      "detail": "0 failed visit(s) of 3"
     },
     {
       "name": "the project has new commits and a clean tree",
@@ -135,7 +136,7 @@
     {
       "name": "the check for hard-coded values passes on the finished project",
       "ok": true,
-      "detail": "node tools/check-hardcoded-values.mjs\nChecked 17 files: no hard-coded design values."
+      "detail": "node design/check-ui.mjs\ncheck-ui: 16 files checked, no hard-coded values."
     },
     {
       "name": "both scans captured the same screens",
@@ -145,12 +146,32 @@
     {
       "name": "the second scan shows fewer colors, and more of them on a token",
       "ok": true,
-      "detail": "colors 30 -> 24, on a token 50.2% -> 82.8%"
+      "detail": "colors 30 -> 27, on a token 72.9% -> 85.8%"
+    },
+    {
+      "name": "the values the user merged away or changed are gone from the screens",
+      "ok": true,
+      "detail": "120 of 582 uses left: 13.5px 1 -> 1, 6px 118 -> 24, 7px 1 -> 1, 5px 48 -> 44, 3px 44 -> 44, 30px 6 -> 6"
+    },
+    {
+      "name": "the project's own style sheet was edited where it is, not covered by a second one",
+      "ok": true,
+      "detail": "css/sb-admin-2.css, css/sb-admin-2.min.css"
+    },
+    {
+      "name": "the color the user asked to change has changed",
+      "ok": true,
+      "detail": "color-04 (#4e73df): 134 -> 0 uses"
+    },
+    {
+      "name": "a comment about something every screen uses brought the other screens back for another look",
+      "ok": true,
+      "detail": "said on replace-index; shown again: 22 item(s)"
     },
     {
       "name": "the agent kept a friction log",
       "ok": true,
-      "detail": "15 entries"
+      "detail": "17 entries"
     },
     {
       "name": "nothing stopped the agent",

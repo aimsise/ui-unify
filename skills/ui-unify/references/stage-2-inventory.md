@@ -89,7 +89,7 @@ node <skill>/scripts/inventory.mjs curate
 ```
 
 - Keys are the ones `list` shows. Values are addressed by the value itself (`"#2968ec"`, `"13px"`), under the group `list --values` shows them in: `color`, `type` (font sizes, weights and families), `spacing`, `radius` or `shadow`.
-- `set` may also move the picture of a scanned item: `"capture": { "screen": "settings", "selector": "label.switch" }` when the scan picked an inner piece (the knob of a toggle) and the whole control is what should be shown.
+- `set` may also move the picture of a scanned item: `"capture": { "screen": "settings", "selector": "label.switch" }` when the scan picked an inner piece (the knob of a toggle) and the whole control is what should be shown. The item then takes its look from the new element, so the piece the scan first picked is no longer part of any item and comes back as a new one the next time the draft is made: `drop` it in the same `curation.json`.
 - `drop` removes an item, `fold` makes one item a state of another (its on-screen count and its addresses are added to that item, so do not `set` `renderedCount` or `urls` on an item the scan produced; a count from the code is yours to set on the part), `set` changes fields, `add` creates an item the scan did not produce (give it a `key` so other entries can refer to it).
 - `list` shortens long values (font families, shadows). `curation.json` needs the whole value: take it from `inventory.next.json`.
 - Run `curate` as often as you like while you work; it reports any key it cannot find. Keep the file: on a later inventory round it still applies.

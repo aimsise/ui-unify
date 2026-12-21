@@ -1,40 +1,40 @@
 {
   "trial": "sample-keep",
   "result": "pass",
-  "finishedAt": "2026-12-19",
+  "finishedAt": "2026-12-20",
   "version": "0.1.0",
   "skill": {
-    "text": "80e864bb3cfe0102",
-    "pages": "99aa51e18bb8f16b",
-    "all": "4e37a3e98013e086"
+    "text": "426c1308fcd2ba72",
+    "pages": "d8f7d4af6305a8c7",
+    "all": "900283507d8dc42c"
   },
   "project": {
     "fixture": "fixtures/sample-app"
   },
   "numbers": {
-    "screens": "10/11",
-    "parts": 68,
+    "screens": "11/12",
+    "parts": 70,
     "values": 153,
     "sorting": {
-      "adopt": 120,
+      "adopt": 117,
       "adjust": 2,
       "redesign": 2,
-      "merge": 51,
-      "exception": 46,
+      "merge": 43,
+      "exception": 59,
       "undecided": 0
     },
     "direction": "keep",
-    "proposals": 12,
+    "proposals": 14,
     "userVisits": 6,
-    "commits": 5,
+    "commits": 6,
     "compare": {
       "colors": [
         "92",
-        "67"
+        "59"
       ],
       "colors: share on a token": [
-        "86.0%",
-        "96.0%"
+        "90.0%",
+        "97.8%"
       ],
       "font sizes": [
         "16",
@@ -46,11 +46,11 @@
       ],
       "font families": [
         "6",
-        "4"
+        "6"
       ],
       "spacing values": [
         "20",
-        "16"
+        "18"
       ],
       "spacing values: share on a token": [
         "92.3%",
@@ -58,35 +58,43 @@
       ],
       "corner radii": [
         "9",
-        "7"
+        "8"
       ],
       "corner radii: share on a token": [
         "90.8%",
-        "94.8%"
+        "91.6%"
       ],
       "shadows": [
         "10",
-        "8"
+        "7"
+      ],
+      "looks: box": [
+        "34",
+        "26"
       ],
       "looks: button": [
         "24",
-        "19"
+        "17"
       ],
-      "looks: link": [
+      "looks: heading": [
         "12",
         "11"
       ],
-      "looks: badge": [
-        "9",
-        "5"
+      "looks: link": [
+        "12",
+        "9"
       ],
-      "looks: input": [
-        "5",
-        "4"
+      "looks: checkbox": [
+        "3",
+        "1"
       ],
-      "looks: header": [
-        "2",
-        "3"
+      "looks: select": [
+        "3",
+        "1"
+      ],
+      "looks: alert": [
+        "1",
+        "9"
       ],
       "looks: nav": [
         "1",
@@ -96,14 +104,13 @@
   },
   "friction": {
     "blocker": 0,
-    "guess": 4,
-    "minor": 10
+    "guess": 3,
+    "minor": 11
   },
   "open": [
-    "[guess] Value suggestions clash across groups when two groups share a value text",
-    "[guess] A changed `capture` target in `curation.json` makes the next round see the old cluster as a new item",
-    "[guess] \"Going faster\" needs a yes, but the answer sheet only had a general \"leave it to you\"",
-    "[guess] Stage 7: the order of \"values last\" versus \"old definitions removed at the end\" is easy to get wrong"
+    "[guess] Stage 5 is very large for a 70-part app; no guidance on how much of parts.md can be generated",
+    "[guess] Stage 7: old and new classes can share a page, but the guide pushes toward a decision it does not help with",
+    "[guess] Exceptions that inherit from shared base rules"
   ],
   "checks": [
     {
@@ -130,7 +137,7 @@
     {
       "name": "the user sorted on the review page",
       "ok": true,
-      "detail": "2026-12-19T01:25:06.163Z sort (keep, particular, page language ja)\n- cards on the page: 221, inventory entries: 221\n- on disk afterwards: {\"adopt\":106,\"exception\":63,\"merge\":47,\"redesign\":2,\"adjust\":2}, direction keep\n- taken in bulk before the plan: 0\n- decided by hand: 220, of which merged through the picker: 47, changed and changed back: 3\n- left undecided on purpose: button-13\n- \"adjust\" with no note on purpose: badge-03\n- steps that failed: 0\n- page errors: 0"
+      "detail": "2026-12-20T14:45:35.829Z sort (keep, particular, page language ja)\n- cards on the page: 223, inventory entries: 223\n- on disk afterwards: {\"adopt\":102,\"exception\":66,\"merge\":50,\"redesign\":2,\"adjust\":2}, direction keep\n- taken in bulk before the plan: 0\n- decided by hand: 222, of which merged through the picker: 50, changed and changed back: 3\n- left undecided on purpose: button-13\n- \"adjust\" with no note on purpose: button-03\n- a wish for a value the app does not have: none\n- steps that failed: 0"
     },
     {
       "name": "the user answered on the proposals page",
@@ -145,7 +152,7 @@
     {
       "name": "the project has new commits and a clean tree",
       "ok": true,
-      "detail": "5 commit(s)"
+      "detail": "6 commit(s)"
     },
     {
       "name": "the workspace is not committed",
@@ -154,17 +161,22 @@
     {
       "name": "the check for hard-coded values passes on the finished project",
       "ok": true,
-      "detail": "node scripts/check-ui.mjs\nok: no hard-coded colors or sizes in 12 files."
+      "detail": "node check-ui.mjs\ncheck-ui: no hard-coded UI values found."
     },
     {
       "name": "both scans captured the same screens",
       "ok": true,
-      "detail": "Before: scan.json (10 screens). After: scan-after.json (10 screens)."
+      "detail": "Before: scan.json (11 screens). After: scan-after.json (11 screens)."
     },
     {
       "name": "the second scan shows fewer colors, and more of them on a token",
       "ok": true,
-      "detail": "colors 92 -> 67, on a token 86.0% -> 96.0%"
+      "detail": "colors 92 -> 59, on a token 90.0% -> 97.8%"
+    },
+    {
+      "name": "the values the user merged away or changed are gone from the screens",
+      "ok": true,
+      "detail": "15 of 133 uses left: #fcfcfc 1 -> 1, #b6bfcb 1 -> 1, #1e2a3b 1 -> 1, #1d4ed8 2 -> 1, #fffbeb 2 -> 1, #7f1d1d 2 -> 1"
     },
     {
       "name": "the agent kept a friction log",

@@ -35,7 +35,7 @@ If they paste a picture into the chat instead of the page, save it under `refere
 1. If the page was used without the server: `node <skill>/scripts/import.mjs`.
 2. `node <skill>/scripts/inventory.mjs captures`, to take in any pictures they supplied for parts without one.
 3. `node <skill>/scripts/snapshot.mjs --label review`.
-4. `node <skill>/scripts/status.mjs`.
+4. `node <skill>/scripts/status.mjs --next "Read the decisions and settle what contradicts."` It still said to wait for the user; a session that resumes here must not be told to wait again.
 
 Then read `decisions.json` in full: every note, every request, and **every reference picture** with its note. Open the image files (`status.mjs` lists the entries that have any). If you cannot see images, say so and follow `fallbacks.md`.
 

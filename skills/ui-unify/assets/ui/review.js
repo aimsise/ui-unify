@@ -743,6 +743,8 @@
     const node = h('section', { class: 'panel', id: 'direction' });
     const render = () => {
       const current = sync.doc.direction || null;
+      // What each choice leads to stands at the choice itself, for both at once, so they can be compared
+      // before choosing: what becomes of the sorting, what the agent does next, what there will be to look at.
       const option = (value) =>
         h(
           'label',
@@ -752,6 +754,9 @@
             name: 'direction',
             value,
             checked: current === value,
+            // The name stays the title alone; the rest is read as the description.
+            'aria-labelledby': `direction-${value}-title`,
+            'aria-describedby': `direction-${value}-text direction-${value}-next`,
             on: {
               change: () => {
                 sync.change((doc) => (doc.direction = value));
@@ -760,13 +765,21 @@
               },
             },
           }),
-          h('span', { class: 'pick-title', text: t(`direction.${value}`) }),
-          h('span', { class: 'pick-text', text: t(`direction.${value}.help`) }),
+          h('span', { class: 'pick-title', id: `direction-${value}-title`, text: t(`direction.${value}`) }),
+          h('span', { class: 'pick-text', id: `direction-${value}-text`, text: t(`direction.${value}.help`) }),
+          h(
+            'span',
+            { class: 'pick-next', id: `direction-${value}-next`, dataset: { direction: value } },
+            ['sorting', 'next', 'look'].map((part) =>
+              h('span', { class: 'pick-line', dataset: { part } }, h('span', { class: 'pick-lead', text: t(`direction.lead.${part}`) }), h('span', { class: 'pick-then', text: t(`direction.${value}.${part}`) })),
+            ),
+          ),
         );
       put(node, 
         h('h2', { text: t('direction.title') }),
         h('p', { class: 'hint', text: t('direction.why') }),
         h('div', { class: 'picks' }, option('keep'), option('renew')),
+        h('p', { class: 'hint direction-change', text: t('direction.change') }),
         current === 'renew' ? h('p', { class: 'notice', text: t('direction.renew.note') }) : null,
       );
     };

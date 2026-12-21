@@ -3,13 +3,15 @@
 // old value ends up as which token. The naming and the wording stay with the agent.
 //   draft  read the inventory and the decisions; write design/worklist.json and design/names.json
 //   map    read design/names.json; write design/migration.json and check that nothing is left out
-//   compare  stage 8: the scan before the replacement against the scan after it, in numbers
+//   apply  go through plain CSS files by design/migration.json: literals become references to tokens
+//   compare  the scan before the replacement against a scan after it, in numbers and value by value
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { ACTIONS, TOKEN_GROUPS, allEntries, checkFormat, exists, fail, nowIso, parseArgs, readJson, resolveRoot, toPosix, writeJson } from './lib/common.mjs';
+import { ACTIONS, TOKEN_GROUPS, allEntries, checkFormat, exists, fail, nowIso, parseArgs, readJson, resolveRoot, toPosix, writeFileAtomic, writeJson } from './lib/common.mjs';
+import { colorsIn, cornersText, customPropertiesOf, customPropertyName, halfPxText, isMarked, jobOf, keyText, lengthsIn, locator, marksOf, partsOf, pxText, readValue, sheetOf } from './lib/css.mjs';
 import { readDoc } from './lib/docs.mjs';
 
-const HELP = `Usage: node design.mjs <draft|map|compare> [--root <dir>]
+const HELP = `Usage: node design.mjs <draft|map|apply|compare> [--root <dir>]
 
   draft   Sort every value and part by what the user decided, following merges to their end:
           kept (with everything merged into it and the counts), exception, retired, not settled.
@@ -20,36 +22,323 @@ const HELP = `Usage: node design.mjs <draft|map|compare> [--root <dir>]
           Fails when a kept value has no name, when a name is not a token in
           design/design.tokens.json, or when design/parts.md leaves out a part.
     --tokens <file>   the tokens file, once it has moved into the project (default: design/design.tokens.json)
+  apply <style sheet>...
+          Go through plain CSS files by design/migration.json. A literal that is a key of the map,
+          in a property where it does a job the map has a token for, becomes var(<the custom
+          property of that token>): colors in color, background and border properties (and fill,
+          stroke and the like), lengths in font-size, the size in the font shorthand, padding,
+          margin, gap and border-radius.
+          It reads the spellings a style sheet uses for what the browser computes: #fff, #ffffff80,
+          rgb(), rgba(), hsl(), hsla() and every CSS color name for colors, px and rem for lengths.
+          Custom property definitions, var(), calc(), url(), strings, comments, em, %, 0 and
+          negative values are left as they are, and so are box-shadow and text-shadow.
+          A rule with "ui-exception:" in a comment on its first line or on the line above it is
+          left alone as a whole, and so is a single declaration with such a comment on its own
+          line or on the line above it.
+          Prints, per file, what is replaced, by token; the literals the map does not cover, with
+          how often each occurs and where (hover, focus and active colors turn up here); what was
+          left alone because it is marked; and the shadows that hold a color of the map, to do by
+          hand. Only reports unless --write is given, and never touches a file that is not named.
+    --css <file>      the generated custom properties: a token that has no property there is reported
+                      and not used, and a literal that is the value of a token is not listed as uncovered
+    --prefix <text>   the prefix the custom properties were generated with (tokens-to-css.mjs --prefix)
+    --root-px <n>     how many px 1rem is (default 16)
+    --json <file>     also write every place found, with file, line, column, selector, property,
+                      literal, value, group, role, token and custom property
+    --write           rewrite the files in place; a second run finds nothing left to replace
   compare Compare scan.json with a scan taken after the replacement (capture.mjs scan --out
           scan-after.json): how many distinct colors, sizes, spacings, radii, shadows and looks
           per kind there were and are.
     --before <file>   the earlier scan (default: scan.json)
-    --after <file>    the later scan (default: scan-after.json)
+    --after <file>    the later scan (default: scan-after.json). For both: a bare file name that
+                      is not in the folder the command runs in is taken from the workspace, where
+                      capture.mjs scan --out <name> writes it
     --css <file>      the generated custom properties; adds the share of all uses that sits on a token value
+    --changes         after the totals, go through colors, font sizes, spacing values and corner radii
+                      value by value: every value whose number of uses differs, as "value  before -> after",
+                      largest change first, with what explains it. "moves to <token> (<its value>)": a key
+                      of design/migration.json whose token stands for another value; "a token value";
+                      or "not explained by the map", listed first: something changed that nobody decided.
+                      Needs --css to know what the tokens stand for (with --prefix and --root-px as for
+                      apply); without it the changes are sorted by the map alone.
 `;
 
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0];
-if (args.help || !['draft', 'map', 'compare'].includes(command)) {
+if (args.help || !['draft', 'map', 'apply', 'compare'].includes(command)) {
   process.stdout.write(HELP);
   process.exit(args.help ? 0 : 1);
 }
 const root = resolveRoot(args);
 await checkFormat(root);
 const designDir = path.join(root, 'design');
+const rel0 = (file) => toPosix(path.relative(root, file));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---- what apply and compare --changes share: the map by value, and what a token stands for ---------
+const MAPPED_GROUPS = ['color', 'type', 'spacing', 'radius'];
+/** The map with its keys in one spelling: group -> Map(key -> { key, entry }). */
+const mapIndex = (migration) => Object.fromEntries(MAPPED_GROUPS.map((group) => [group, new Map(Object.entries(migration?.[group] || {}).map(([key, entry]) => [keyText(group, key), { key, entry }]))]));
+/** The token of a map entry for a role: the one named for it, else the one for "*", else none. */
+const tokenFor = (entry, role) => (typeof entry === 'string' ? entry : (role && entry?.[role]) || entry?.['*'] || null);
+const numberArg = (name, fallback) => {
+  if (args[name] === undefined) return fallback;
+  const n = Number(args[name]);
+  if (!(n > 0)) fail(`--${name} needs a number above zero.`);
+  return n;
+};
+/** The generated custom properties (--css), or null when the option is not given. */
+async function readTokenSheet() {
+  if (args.css === undefined) return null;
+  if (typeof args.css !== 'string') fail('--css needs the file with the generated custom properties.');
+  const text = await fs.readFile(path.resolve(args.css), 'utf8').catch(() => fail(`There is no file ${args.css}. The path is taken from the folder the command runs in.`));
+  return customPropertiesOf(text);
+}
+/** The custom property a token is written as. A typography token keeps its size in a property of its own. */
+function propertyOf(token, group, sheet) {
+  const name = customPropertyName(token.split('.'), args.prefix);
+  if (!sheet) return { name };
+  if (group === 'type' && sheet.properties.has(`${name}-font-size`)) return { name: `${name}-font-size` };
+  return sheet.properties.has(name) ? { name } : { name, missing: true };
+}
+
+// ---- apply ------------------------------------------------------------------------------------
+if (command === 'apply') {
+  // "--write app.css" reads as an option with a value: the value is a style sheet all the same.
+  const given = [...args._.slice(1), ...(typeof args.write === 'string' ? [args.write] : [])];
+  const write = Boolean(args.write);
+  if (!given.length) fail('Name the style sheets to go through: node design.mjs apply <style sheet>... [--css <the generated custom properties>] [--write]');
+  if (args.json !== undefined && typeof args.json !== 'string') fail('--json needs a file to write the list to.');
+  const mapFile = path.join(designDir, 'migration.json');
+  const migration = await readJson(mapFile, null);
+  if (!migration) fail(`There is no ${rel0(mapFile)}: nothing to apply. Write the map first: node design.mjs map`);
+  const rootPx = numberArg('root-px', 16);
+  const sheet = await readTokenSheet();
+  const index = mapIndex(migration);
+
+  // What the tokens stand for, in the spelling of the scan: a literal with such a value needs no new token.
+  const tokenValues = Object.fromEntries(MAPPED_GROUPS.map((group) => [group, new Set()]));
+  if (sheet) {
+    for (const name of sheet.properties.keys()) {
+      const text = sheet.valueOf(name);
+      for (const color of colorsIn(text)) if (color.value) tokenValues.color.add(color.value);
+      for (const { px } of lengthsIn(text, rootPx)) {
+        for (const group of ['type', 'spacing', 'radius']) tokenValues[group].add(pxText(px));
+        tokenValues.spacing.add(halfPxText(px));
+      }
+    }
+  }
+
+  const files = [];
+  for (const name of given) {
+    if (files.some((f) => f.file === path.resolve(name))) continue; // named twice
+    const bytes = await fs.readFile(path.resolve(name)).catch(() => fail(`There is no file ${name}. The path is taken from the folder the command runs in. Nothing was changed.`));
+    const text = bytes.toString('utf8');
+    if (!Buffer.from(text, 'utf8').equals(bytes)) fail(`${name} is not UTF-8 text, so it cannot be rewritten byte for byte. Nothing was changed.`);
+    files.push({ name: toPosix(name), file: path.resolve(name), text });
+  }
+
+  const places = [];
+  for (const sheetFile of files) {
+    const { text } = sheetFile;
+    const at = locator(text);
+    sheetFile.edits = [];
+    let number = 0;
+    const read = sheetOf(text);
+    const marked = marksOf(text, read); // what a comment with "ui-exception:" sets aside
+    for (const declaration of read.declarations) {
+      const job = declaration.property.startsWith('--') || declaration.descriptor ? null : jobOf(declaration.property);
+      if (!job) continue;
+      number++;
+      const value = text.slice(declaration.valueStart, declaration.valueEnd);
+      // Each literal of the value as { start, end, value, hit }: `hit` is its line in the map.
+      let found = [];
+      if (job.group === 'color') {
+        found = colorsIn(value).map((c) => ({ ...c, value: c.value || c.unread, hit: c.value ? index.color.get(c.value) : undefined }));
+      } else {
+        const parts = partsOf(value);
+        // In the font shorthand the size comes first and the line height after a slash: "600 15px/1.5 system-ui".
+        const whole = lengthsIn(value, rootPx, true).filter((l, i) => !job.first || (i === 0 && !/\/\s*$/.test(value.slice(0, l.start))));
+        // Corners that differ are one value in the scan ("4px 4px 0px 0px"), so the whole shorthand is looked up first.
+        const corners = /(?:^|-)border-radius$/i.test(declaration.property) && whole.length >= 2 && whole.length <= 4 && whole.length === parts.length ? cornersText(whole.map((l) => pxText(l.px))) : null;
+        if (corners && index.radius.has(corners)) {
+          found = [{ start: whole[0].start, end: whole[whole.length - 1].end, value: corners, hit: index.radius.get(corners) }];
+        } else {
+          found = whole.filter((l) => l.px > 0).map((l) => {
+            const exact = pxText(l.px);
+            // Padding, margins and gaps are counted in half pixels: .35rem is 5.6px in the sheet and 5.5px in the scan.
+            const key = index[job.group].has(exact) || job.group !== 'spacing' ? exact : halfPxText(l.px);
+            const hit = index[job.group].get(key);
+            return { start: l.start, end: l.end, value: hit ? key : exact, half: halfPxText(l.px), hit };
+          });
+        }
+      }
+      for (const one of found) {
+        const place = {
+          file: sheetFile.name,
+          ...at(declaration.valueStart + one.start),
+          selector: declaration.selector,
+          ...(declaration.within.length ? { within: declaration.within } : {}),
+          property: declaration.property,
+          literal: value.slice(one.start, one.end),
+          value: one.value,
+          group: job.group,
+          role: job.role,
+          token: null,
+          customProperty: null,
+          declaration: number,
+          rule: declaration.block,
+        };
+        const left = isMarked(declaration, marked);
+        if (one.hit) {
+          place.token = tokenFor(one.hit.entry, job.role);
+          const property = place.token ? propertyOf(place.token, job.group, sheet) : null;
+          if (property) place.customProperty = property.name;
+          if (left) place.status = 'ui-exception';
+          else if (job.shadow) place.status = 'shadow';
+          else if (!place.token) place.status = 'no token for this role';
+          else if (property.missing) place.status = 'no custom property';
+          else {
+            place.status = 'replace';
+            // "solid#e3e6f0" is two words to a browser; "solidvar(...)" would be one, so a space goes in between.
+            const glued = /[^\s(,/:]/.test(text[declaration.valueStart + one.start - 1] || ' ');
+            sheetFile.edits.push({ start: declaration.valueStart + one.start, end: declaration.valueStart + one.end, text: `${glued ? ' ' : ''}var(${property.name})` });
+          }
+          if (place.status === 'no token for this role') place.roles = Object.keys(one.hit.entry);
+        } else if (job.shadow) {
+          continue; // a shadow is reported for the colors of the map it holds, and for nothing else
+        } else if (left) {
+          place.status = 'ui-exception';
+        } else {
+          const isTokenValue = tokenValues[job.group].has(one.value) || (job.group === 'spacing' && tokenValues.spacing.has(one.half));
+          place.status = isTokenValue ? 'token value' : 'not covered';
+        }
+        places.push(place);
+      }
+    }
+  }
+
+  // The same words for a run that reports and a run that writes, in the tense that is true.
+  const lines = [write ? `Applied ${rel0(mapFile)} to ${plural(files.length, 'style sheet')}.` : `Read ${plural(files.length, 'style sheet')} against ${rel0(mapFile)}. Nothing was written: add --write to change the files.`];
+  if (!sheet) lines.push('Without --css <the generated custom properties> the names of the custom properties are not checked, and a literal that is already the value of a token is listed as not covered.');
+  const notCss = files.filter((f) => !/\.css$/i.test(f.name)).map((f) => f.name);
+  if (notCss.length) lines.push(`Read as plain CSS, whatever it is: ${notCss.join(', ')}. In a preprocessor's source or in markup, look at each place before using --write.`);
+  const declarationsIn = (list) => new Set(list.map((p) => `${p.file}|${p.declaration}`)).size;
+  const where = (p) => `${p.file}:${p.line} ${p.within ? `${p.within.join(' / ')} / ` : ''}${p.selector.length > 70 ? `${p.selector.slice(0, 67)}...` : p.selector}`;
+  const examples = (list) => {
+    const seen = new Set();
+    return list.filter((p) => !seen.has(`${p.file}|${p.declaration}`) && seen.add(`${p.file}|${p.declaration}`)).slice(0, 3).map(where).join('; ');
+  };
+  const table = (rows) => {
+    const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+    return rows.map((r) => `    ${r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  ')}`);
+  };
+  const byGroup = (list) => MAPPED_GROUPS.map((group) => [group, list.filter((p) => p.group === group)]).filter(([, here]) => here.length);
+  /** The places that share a key, as lists: the one in the most declarations first. */
+  const gathered = (list, keyOf) => {
+    const sets = new Map();
+    for (const p of list) (sets.get(keyOf(p)) || sets.set(keyOf(p), []).get(keyOf(p))).push(p);
+    const ranked = [...sets].map(([key, set]) => ({ key, set, declarations: declarationsIn(set) }));
+    return ranked.sort((a, b) => b.declarations - a.declarations || b.set.length - a.set.length || (a.key < b.key ? -1 : 1)).map((r) => r.set);
+  };
+
+  for (const sheetFile of files) {
+    const replaced = places.filter((p) => p.file === sheetFile.name && p.status === 'replace');
+    if (!replaced.length) {
+      lines.push(`${sheetFile.name}: nothing to replace`);
+      continue;
+    }
+    lines.push(`${sheetFile.name}: ${plural(replaced.length, 'component')} in ${plural(declarationsIn(replaced), 'declaration')} ${write ? (replaced.length === 1 ? 'was' : 'were') : 'would be'} replaced`);
+    const rows = byGroup(replaced).flatMap(([, here]) => gathered(here, (p) => p.customProperty).map((set) => [set[0].token, `var(${set[0].customProperty})`, `${plural(set.length, 'component')} in ${plural(declarationsIn(set), 'declaration')}`]));
+    lines.push(...table(rows));
+  }
+
+  const uncovered = places.filter((p) => p.status === 'not covered');
+  const uncoveredValues = byGroup(uncovered).map(([group, here]) => [group, gathered(here, (p) => p.value)]);
+  lines.push('', `Literals the map does not cover${uncovered.length ? ` (${plural(uncoveredValues.reduce((n, [, sets]) => n + sets.length, 0), 'value')} in ${plural(declarationsIn(uncovered), 'declaration')}; each needs a token, by way of "added" in design/names.json, or stays a literal on purpose):` : ': none'}`);
+  for (const [group, sets] of uncoveredValues) {
+    lines.push(`  ${group}`, ...table(sets.map((set) => [set[0].value, plural(declarationsIn(set), 'declaration'), examples(set)])));
+  }
+  const onToken = places.filter((p) => p.status === 'token value');
+  if (onToken.length) {
+    const values = gathered(onToken, (p) => p.value).map((set) => `${set[0].value} (${set.length})`);
+    lines.push(`  Not listed: ${plural(onToken.length, 'literal')} in ${plural(declarationsIn(onToken), 'declaration')} that ${onToken.length === 1 ? 'is' : 'are'} already the value of a token without being a key of the map: ${values.slice(0, 12).join(', ')}${values.length > 12 ? `, and ${values.length - 12} more` : ''}.`);
+  }
+
+  // One line per rule that holds marked places, in the order of the files.
+  const leftAlone = places.filter((p) => p.status === 'ui-exception');
+  const leftRules = new Map();
+  for (const p of leftAlone) (leftRules.get(p.rule) || leftRules.set(p.rule, []).get(p.rule)).push(p);
+  lines.push('', `Left alone: marked ui-exception${leftAlone.length ? ` (${plural(leftAlone.length, 'literal')} in ${plural(declarationsIn(leftAlone), 'declaration')}; a rule or a declaration with "ui-exception:" in a comment on its first line or the line above is never rewritten):` : ': none'}`);
+  for (const here of leftRules.values()) {
+    const values = [...new Set(here.map((p) => p.value))];
+    lines.push(`    ${where(here[0])}  ${plural(here.length, 'literal')} in ${plural(declarationsIn(here), 'declaration')}: ${values.slice(0, 6).join(', ')}${values.length > 6 ? `, and ${values.length - 6} more` : ''}`);
+  }
+
+  const roleless = places.filter((p) => p.status === 'no token for this role');
+  if (roleless.length) {
+    lines.push('', `No token for this role (${plural(declarationsIn(roleless), 'declaration')}; the map names tokens for other roles of these values and none for "*", so they ${write ? 'were' : 'are'} left as they are):`);
+    for (const [group, here] of byGroup(roleless)) {
+      lines.push(`  ${group}`, ...table(gathered(here, (p) => `${p.value}|${p.role}`).map((set) => [set[0].value, `as ${set[0].role === '*' ? 'another use ("*")' : set[0].role}`, `the map has: ${set[0].roles.join(', ')}`, plural(declarationsIn(set), 'declaration'), examples(set)])));
+    }
+  }
+  const unnamed = places.filter((p) => p.status === 'no custom property');
+  if (unnamed.length) {
+    lines.push('', `Tokens without a custom property in ${toPosix(args.css)} (${plural(declarationsIn(unnamed), 'declaration')} left as ${declarationsIn(unnamed) === 1 ? 'it is' : 'they are'}; generate the file again, or pass the --prefix it was generated with):`);
+    lines.push(...table(gathered(unnamed, (p) => p.customProperty).map((set) => [set[0].token, set[0].customProperty, plural(declarationsIn(set), 'declaration'), examples(set)])));
+  }
+
+  const shadows = new Map(); // one line per declaration, in the order of the files
+  for (const p of places.filter((x) => x.status === 'shadow')) (shadows.get(`${p.file}|${p.declaration}`) || shadows.set(`${p.file}|${p.declaration}`, []).get(`${p.file}|${p.declaration}`)).push(p);
+  lines.push('', `Shadows to do by hand${shadows.size ? ` (${plural(shadows.size, 'declaration')} with a color of the map; box-shadow and text-shadow are never rewritten):` : ': none'}`);
+  for (const set of shadows.values()) {
+    const colors = [...new Map(set.map((p) => [p.value, p.token ? `${p.value} is ${p.token}` : `${p.value} has no token for "*"`])).values()];
+    lines.push(`    ${where(set[0])}  ${set[0].property}  ${colors.join(', ')}`);
+  }
+
+  if (write) {
+    // Every place is an offset into the text as it was read: the pieces in between are copied as they are.
+    for (const sheetFile of files) {
+      if (!sheetFile.edits.length) continue;
+      const pieces = [];
+      let from = 0;
+      for (const edit of [...sheetFile.edits].sort((a, b) => a.start - b.start)) {
+        pieces.push(sheetFile.text.slice(from, edit.start), edit.text);
+        from = edit.end;
+      }
+      const text = pieces.join('') + sheetFile.text.slice(from);
+      const target = await fs.realpath(sheetFile.file); // a link stays a link: what it points at is rewritten
+      const { mode } = await fs.stat(target);
+      await writeFileAtomic(target, text);
+      await fs.chmod(target, mode).catch(() => {});
+    }
+  }
+  if (typeof args.json === 'string') {
+    await writeFileAtomic(path.resolve(args.json), `${JSON.stringify({ map: rel0(mapFile), written: write, files: files.map((f) => f.name), places: places.map(({ declaration, roles, rule, ...rest }) => rest) }, null, 2)}\n`);
+    lines.push('', `Wrote every place (${places.length}) to ${toPosix(args.json)}`);
+  }
+  process.stdout.write(`${lines.join('\n')}\n`);
+  process.exit(0);
+}
+
 const inventory = await readJson(path.join(root, 'inventory.json'), null);
 if (!inventory) fail(`No inventory at ${root}. This script is for stage 5, after the user has sorted the inventory.`);
 const decisions = await readDoc(root, 'decisions');
 const proposals = await readJson(path.join(root, 'proposals.json'), { items: {} });
 const scan = await readJson(path.join(root, 'scan.json'), null);
-const rel0 = (file) => toPosix(path.relative(root, file));
 
 // ---- compare ----------------------------------------------------------------------------------
 if (command === 'compare') {
   // Before: the scan the inventory was built from. After: a scan taken on the side once the screens are replaced.
-  const fileOf = (given, fallback) => (typeof given === 'string' ? path.resolve(given) : path.join(root, fallback));
-  const beforeFile = fileOf(args.before, 'scan.json');
-  const afterFile = fileOf(args.after, 'scan-after.json');
+  // A path is taken from the folder the command runs in. A scan taken on the side lies in the
+  // workspace, though, so a bare name that is not in that folder is looked for there.
+  const fileOf = async (given, fallback) => {
+    if (typeof given !== 'string') return path.join(root, fallback);
+    const here = path.resolve(given);
+    return path.basename(given) === given && !(await exists(here)) ? path.join(root, given) : here;
+  };
+  const beforeFile = await fileOf(args.before, 'scan.json');
+  const afterFile = await fileOf(args.after, 'scan-after.json');
   if (!(await exists(beforeFile))) fail(`There is no ${rel0(beforeFile)}: nothing to compare with.`);
   if (!(await exists(afterFile))) fail(`There is no ${rel0(afterFile)}. Scan the app as it is now, on the side: node capture.mjs scan --out scan-after.json --only <the app's own screens>`);
   const before = await readJson(beforeFile);
@@ -109,6 +398,95 @@ if (command === 'compare') {
   }
   if (!tokenValues) lines.push('Add --css <the generated custom properties> to see which share of all uses sits on a token value.');
   else lines.push('"Uses on a token value" counts elements, not distinct values. What stays off a token is the exceptions, the browser\'s own controls and whatever is still undecided.');
+
+  // ---- compare --changes: value by value, and whether the map explains each change ----------
+  if (args.changes) {
+    const mapFile = path.join(designDir, 'migration.json');
+    const migration = await readJson(mapFile, null);
+    const index = mapIndex(migration);
+    const sheet = await readTokenSheet();
+    const rootPx = numberArg('root-px', 16);
+    // Everything the tokens stand for, by group, in the spelling of the scan.
+    const standsFor = Object.fromEntries(MAPPED_GROUPS.map((group) => [group, new Set()]));
+    if (sheet) {
+      for (const name of sheet.properties.keys()) {
+        for (const group of MAPPED_GROUPS) {
+          const value = readValue(group, sheet.valueOf(name), rootPx);
+          if (value !== null) standsFor[group].add(value);
+        }
+      }
+    }
+    // Padding, margins and gaps are counted in half pixels, so a token of 5.6px is seen as 5.5px.
+    const asCounted = (group, value) => (group === 'spacing' && /^[\d.]+px$/.test(value) ? halfPxText(parseFloat(value)) : value);
+    const isTokenValue = (group, value) => tokenValues.has(value) || standsFor[group].has(value) || (group === 'spacing' && [...standsFor.spacing].some((v) => asCounted(group, v) === value));
+    /** What the map makes of a value: the tokens it names that stand for something else, each with its value. */
+    const movesOf = (group, value) => {
+      const entry = index[group].get(value)?.entry;
+      if (!entry) return null;
+      const named = new Map(); // token -> roles
+      for (const [role, token] of typeof entry === 'string' ? [[null, entry]] : Object.entries(entry)) named.set(token, [...(named.get(token) || []), ...(role ? [role] : [])]);
+      const moves = [];
+      for (const [token, roles] of named) {
+        const as = roles.length ? ` as ${roles.map((r) => (r === '*' ? 'anything else' : r)).join(', ')}` : '';
+        if (!sheet) {
+          moves.push(`${token}${as}`);
+          continue;
+        }
+        const property = propertyOf(token, group, sheet);
+        const text = property.missing ? null : sheet.valueOf(property.name);
+        const stands = text === null ? null : readValue(group, text, rootPx);
+        if (stands !== null && (stands === value || asCounted(group, stands) === value)) continue; // the token stands for this very value
+        moves.push(`${token} (${text === null ? `no ${property.name} in ${toPosix(args.css)}` : stands ?? text})${as}`);
+      }
+      return moves;
+    };
+
+    const changed = [];
+    for (const [label, pick] of groups.filter(([name]) => countable.has(name))) {
+      const group = { colors: 'color', 'font sizes': 'type', 'spacing values': 'spacing', 'corner radii': 'radius' }[label];
+      const counts = new Map(); // value -> [before, after]
+      for (const [side, list] of [pick(before), pick(after)].entries()) {
+        for (const e of list) {
+          const value = keyText(group, e.value);
+          const slot = counts.get(value) || counts.set(value, [0, 0]).get(value);
+          slot[side] += e.renderedCount || 0;
+        }
+      }
+      for (const [value, [was, now]] of counts) {
+        if (was === now) continue;
+        const moves = movesOf(group, value);
+        const left = now > 0 ? `; ${plural(now, 'use')} left` : '';
+        // A token stands for this very value: every token the map names for it, or some other token.
+        const onToken = Boolean(sheet) && ((moves && !moves.length) || isTokenValue(group, value));
+        let kind = 'unexplained';
+        let why = 'not explained by the map';
+        if (moves?.length && !(sheet && now > was)) [kind, why] = ['move', sheet ? `moves to ${moves.join(', ')}${left}` : `maps to ${moves.join(', ')}`];
+        else if (onToken) [kind, why] = ['token', 'a token value'];
+        // What the map moves away must not gain uses, unless a token stands for it as well.
+        else if (moves?.length) why = `not explained by the map: it moves to ${moves.join(', ')}, yet its uses went up`;
+        changed.push({ label, value, was, now, kind, why });
+      }
+    }
+    changed.sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+    const section = (list) => {
+      const out = [];
+      const wide = [(c) => c.value, (c) => String(c.was), (c) => String(c.now)].map((text) => Math.max(...list.map((c) => text(c).length)));
+      for (const [label] of groups) {
+        const here = list.filter((c) => c.label === label);
+        if (here.length) out.push(`    ${label}`, ...here.map((c) => `      ${c.value.padEnd(wide[0])}  ${String(c.was).padStart(wide[1])} -> ${String(c.now).padEnd(wide[2])}  ${c.why}`));
+      }
+      return out;
+    };
+    const [unexplained, explained] = [changed.filter((c) => c.kind === 'unexplained'), changed.filter((c) => c.kind !== 'unexplained')];
+    lines.push('', 'Changes value by value (uses before -> after, largest change first):');
+    if (onlyBefore.length || onlyAfter.length) lines.push('  The two scans did not visit the same screens, so this list is not like for like: a value also changes its count when a screen comes or goes.');
+    if (!migration) lines.push(`  There is no ${rel0(mapFile)}, so no change can be explained by the map.`);
+    if (!sheet) lines.push('  Token values are unknown without --css <the generated custom properties>: the changes are sorted by the map alone, and a value that stays shows as mapped to its own token.');
+    lines.push(`  Not explained by the map${unexplained.length ? ` (${unexplained.length}; each changed without anyone deciding it):` : ': none'}`, ...section(unexplained));
+    lines.push(`  Explained${explained.length ? ` (${explained.length}):` : ': none'}`, ...section(explained));
+    const moved = explained.filter((c) => c.kind === 'move').length;
+    lines.push(`  Summary: ${unexplained.length} not explained by the map, ${moved} ${sheet ? 'moved to a token' : 'in the map'}, ${sheet ? plural(explained.length - moved, 'token value') : 'token values unknown'}.`);
+  }
   process.stdout.write(`${lines.join('\n')}\n`);
   process.exit(0);
 }

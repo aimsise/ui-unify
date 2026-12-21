@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { contrastRatio, parseHex } from './lib/color.mjs';
 import { fail, parseArgs, readJson } from './lib/common.mjs';
+import { customPropertyName } from './lib/css.mjs';
 
 const HELP = `Usage: node tokens-to-css.mjs <design.tokens.json> [--out <file.css>] [--selector <css>] [--prefix <text>]
        node tokens-to-css.mjs <design.tokens.json> --contrast <text.token>:<background.token>[,...]
@@ -24,16 +25,10 @@ if (args.help || !args._[0]) {
 }
 const source = path.resolve(args._[0]);
 const tree = await readJson(source);
-const prefix = typeof args.prefix === 'string' ? `${args.prefix}-` : '';
 const problems = [];
 
-const kebab = (text) =>
-  String(text)
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/[^A-Za-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase();
-const varName = (segments) => `--${prefix}${segments.filter((s) => s !== '$root').map(kebab).join('-')}`;
+// The naming rule lives in lib/css.mjs: design.mjs writes the same names into style sheets.
+const varName = (segments) => customPropertyName(segments, args.prefix);
 const isToken = (node) => node && typeof node === 'object' && !Array.isArray(node) && ('$value' in node || '$ref' in node);
 
 // ---- collect tokens ----------------------------------------------------------------

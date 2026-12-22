@@ -101,11 +101,14 @@ async function install(config) {
     how = `Using the installed browser "${config.capture.channel}"; nothing was downloaded.`;
   } else {
     // The download step prints its progress, and nothing when the browser is already in the machine's shared cache.
+    // That cache belongs to every project on the machine: the step may add to it, and must not remove the
+    // browsers it holds for other versions of the library, which it would do by default.
+    const env = { ...process.env, PLAYWRIGHT_SKIP_BROWSER_GC: '1' };
     let downloaded;
     try {
-      downloaded = await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools });
+      downloaded = await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools, env });
     } catch {
-      downloaded = await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools });
+      downloaded = await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools, env });
     }
     how = downloaded ? 'A browser was downloaded just now.' : 'The browser was already on this machine; nothing was downloaded.';
   }

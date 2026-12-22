@@ -567,7 +567,7 @@ test('compare --changes goes value by value and says what the map explains', asy
 
     const changes = compare('--css', 'tokens.css', '--changes');
     assert.ok(changes.startsWith(`${shares}\nChanges value by value`), 'the list comes after everything that was printed before');
-    const [, unexplained, explained] = /Not explained by the map \(3;[^\n]*\n([\s\S]*?) {2}Explained \(12\):\n([\s\S]*?) {2}Summary:/.exec(changes) || [];
+    const [, unexplained, explained] = /Not explained by the map \(3;[^\n]*\n([\s\S]*?) {2}Explained \(12\):\n([\s\S]*?) {2}Not moved \(1;/.exec(changes) || [];
     assert.ok(unexplained && explained, changes);
     assert.match(unexplained, /colors\n +#ff0000 +0 -> 1 +not explained by the map\n/, 'a color nobody decided on');
     assert.match(unexplained, /corner radii\n +3px +1 -> 2 +not explained by the map\n/);
@@ -581,7 +581,8 @@ test('compare --changes goes value by value and says what the map explains', asy
     assert.match(explained, /5\.5px +2 -> 3 +a token value\n/, '0.35rem is 5.6px, which the scan counts as 5.5px');
     assert.match(explained, /corner radii\n +4px +0 -> 2 +a token value\n +6px +2 -> 0 +moves to radius\.control \(4px\)\n/);
     assert.deepEqual([...explained.matchAll(/^ {6}(#\w+) /gm)].map((m) => m[1]), ['#e3e6f0', '#e5e7eb', '#2563eb', '#6b7280', '#2463eb', '#2968ec'], 'the largest change first');
-    assert.ok(!/#111111/.test(changes), 'a value with as many uses as before is not listed');
+    assert.match(changes, /\n {2}Not moved \(1; [^\n]*\n {4}colors\n +#111111 +5 -> 5 +moves to color\.ink \(no --color-ink in tokens\.css\); every use is still there\n {2}Summary:/, 'what the map moves away and nothing moved is said, not passed over');
+    assert.ok(!/14px +5 -> 4[^\n]*every use/.test(changes) && !/\n +8px +4 -> 4/.test(changes), 'a token value with as many uses as before is not listed');
     assert.match(changes, /\n {2}Summary: 3 not explained by the map, 5 moved to a token, 7 token values\.\n$/);
     assert.doesNotMatch(changes, /like for like/);
 
@@ -603,7 +604,7 @@ test('compare --changes goes value by value and says what the map explains', asy
     // A scan taken on the side lies in the workspace: a bare name finds it there...
     await writeJson(path.join(root, 'scan-check.json'), after);
     assert.equal(compare('--after', 'scan-check.json'), plain.replace('After: scan-after.json', 'After: scan-check.json'));
-    assert.match(compare('--before', 'scan-check.json', '--after', 'scan-check.json', '--css', 'tokens.css', '--changes'), /^Before: scan-check\.json \(2 screens\)\. After: scan-check\.json \(2 screens\)\.\n[\s\S]*Not explained by the map: none\n {2}Explained: none\n {2}Summary: 0 not explained by the map, 0 moved to a token, 0 token values\.\n$/);
+    assert.match(compare('--before', 'scan-check.json', '--after', 'scan-check.json', '--css', 'tokens.css', '--changes'), /^Before: scan-check\.json \(2 screens\)\. After: scan-check\.json \(2 screens\)\.\n[\s\S]*Not explained by the map: none\n {2}Explained: none\n {2}Not moved \(\d+;[^\n]*\n[\s\S]*#2968ec +1 -> 1 +moves to color\.action \(#2563eb\); every use is still there\n[\s\S]* {2}Summary: 0 not explained by the map, 0 moved to a token, 0 token values\.\n$/);
     // ...unless the folder the command runs in has a file of that name, which is then the one that was meant.
     await writeJson(path.join(dir, 'scan-check.json'), { ...after, screens: [{ id: 'home', status: 'ok' }] });
     assert.match(compare('--after', 'scan-check.json'), /^Before: scan\.json \(2 screens\)\. After: \.\.\/\.\.\/scan-check\.json \(1 screens\)\.\n/);
@@ -1053,6 +1054,13 @@ test('tokens become CSS custom properties', async () => {
     assert.match(unknown.stdout, /color\.txt on #ffffff: cannot compare \(there is no token named color\.txt\)/, 'a mistyped name is told apart from a color that cannot be measured');
     assert.match(unknown.stdout, /color\.overlay on #ffffff: cannot compare \(color\.overlay is not an opaque sRGB color\)/);
     assert.equal(unknown.status, 2);
+    // Asked for both, both happen: the file is written, then the pairs are reported.
+    const both = path.join(path.dirname(file), 'both.css');
+    const together = tryRun('tokens-to-css.mjs', [file, '--out', both, '--contrast', 'color.text:#ffffff,#999999:#ffffff']);
+    assert.match(together.stdout, /^Wrote \d+ tokens to [^\n]*both\.css\ncolor\.text on #ffffff: 21:1/);
+    assert.equal(together.status, 2, 'the pair that fails still decides how the command ends');
+    assert.match(await fs.readFile(both, 'utf8'), /--[\w-]+: /, 'the file is there');
+
     await writeJson(file, { color: { a: { $type: 'color', $value: '{color.missing}' } } });
     assert.match(tryRun('tokens-to-css.mjs', [file]).stderr, /unknown reference \{color\.missing\}/);
 

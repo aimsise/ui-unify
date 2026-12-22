@@ -14,7 +14,8 @@ const HELP = `Usage: node tokens-to-css.mjs <design.tokens.json> [--out <file.cs
   --out        write here instead of printing
   --selector   where the properties are declared (default ":root")
   --prefix     put this before every name, e.g. "app" gives --app-color-brand-primary
-  --contrast   report the WCAG contrast ratio of token pairs instead of writing CSS
+  --contrast   report the WCAG contrast ratio of token pairs instead of printing CSS;
+               with --out the file is written first and the report follows
                (4.5 or more for text, 3 or more for large text and for the edges of controls)
 `;
 
@@ -306,7 +307,7 @@ function measurable(name) {
   return { why: parseHex(name) ? `${name} is not opaque` : `there is no token named ${name}` };
 }
 
-if (typeof args.contrast === 'string') {
+function reportContrast() {
   let failed = 0;
   for (const pair of args.contrast.split(',')) {
     const [fg, bg] = pair.split(':').map((s) => s.trim());
@@ -323,6 +324,7 @@ if (typeof args.contrast === 'string') {
   }
   process.exit(failed ? 2 : 0);
 }
+if (typeof args.contrast === 'string' && typeof args.out !== 'string') reportContrast();
 
 // ---- write the CSS -------------------------------------------------------------------------
 const selector = typeof args.selector === 'string' ? args.selector : ':root';
@@ -338,6 +340,7 @@ const css = lines.join('\n');
 if (typeof args.out === 'string') {
   await fs.writeFile(path.resolve(args.out), css);
   process.stdout.write(`Wrote ${tokens.size} tokens to ${path.resolve(args.out)}\n`);
+  if (typeof args.contrast === 'string') reportContrast();
 } else {
   process.stdout.write(css);
 }

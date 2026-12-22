@@ -139,6 +139,7 @@ if (command === 'apply') {
   }
 
   const places = [];
+  const relative = []; // lengths in em: left alone, and said so
   for (const sheetFile of files) {
     const { text } = sheetFile;
     const at = locator(text);
@@ -151,6 +152,12 @@ if (command === 'apply') {
       if (!job) continue;
       number++;
       const value = text.slice(declaration.valueStart, declaration.valueEnd);
+      if (job.group !== 'color' && !job.shadow && !isMarked(declaration, marked)) {
+        for (const part of partsOf(value)) {
+          const word = part.kind === 'word' ? value.slice(part.start, part.end) : '';
+          if (/^-?\d*\.?\d+em$/i.test(word) && parseFloat(word) !== 0) relative.push({ file: sheetFile.name, ...at(declaration.valueStart + part.start), selector: declaration.selector, ...(declaration.within.length ? { within: declaration.within } : {}), property: declaration.property, literal: word, group: job.group, declaration: number });
+        }
+      }
       // Each literal of the value as { start, end, value, hit }: `hit` is its line in the map.
       let found = [];
       if (job.group === 'color') {
@@ -288,6 +295,11 @@ if (command === 'apply') {
     lines.push(...table(gathered(unnamed, (p) => p.customProperty).map((set) => [set[0].token, set[0].customProperty, plural(declarationsIn(set), 'declaration'), examples(set)])));
   }
 
+  lines.push('', `Lengths in em${relative.length ? ` (${plural(relative.length, 'length')} in ${plural(declarationsIn(relative), 'declaration')}; never rewritten and not looked up in the map, because an em is a different number of px wherever the font size differs. Where the scan shows a value the map moves away and no px or rem in the sheet writes it, it is one of these: work it out from the font size around it and replace it by hand):` : ': none'}`);
+  for (const [group, here] of MAPPED_GROUPS.map((g) => [g, relative.filter((p) => p.group === g)]).filter(([, here]) => here.length)) {
+    lines.push(`  ${group}`, ...table(gathered(here, (p) => p.literal.toLowerCase()).map((set) => [set[0].literal, plural(declarationsIn(set), 'declaration'), examples(set)])));
+  }
+
   const shadows = new Map(); // one line per declaration, in the order of the files
   for (const p of places.filter((x) => x.status === 'shadow')) (shadows.get(`${p.file}|${p.declaration}`) || shadows.set(`${p.file}|${p.declaration}`, []).get(`${p.file}|${p.declaration}`)).push(p);
   lines.push('', `Shadows to do by hand${shadows.size ? ` (${plural(shadows.size, 'declaration')} with a color of the map; box-shadow and text-shadow are never rewritten):` : ': none'}`);
@@ -314,7 +326,7 @@ if (command === 'apply') {
     }
   }
   if (typeof args.json === 'string') {
-    await writeFileAtomic(path.resolve(args.json), `${JSON.stringify({ map: rel0(mapFile), written: write, files: files.map((f) => f.name), places: places.map(({ declaration, roles, rule, ...rest }) => rest) }, null, 2)}\n`);
+    await writeFileAtomic(path.resolve(args.json), `${JSON.stringify({ map: rel0(mapFile), written: write, files: files.map((f) => f.name), places: places.map(({ declaration, roles, rule, ...rest }) => rest), relative: relative.map(({ declaration, ...rest }) => rest) }, null, 2)}\n`);
     lines.push('', `Wrote every place (${places.length}) to ${toPosix(args.json)}`);
   }
   process.stdout.write(`${lines.join('\n')}\n`);
@@ -442,6 +454,7 @@ if (command === 'compare') {
     };
 
     const changed = [];
+    const waiting = [];
     for (const [label, pick] of groups.filter(([name]) => countable.has(name))) {
       const group = { colors: 'color', 'font sizes': 'type', 'spacing values': 'spacing', 'corner radii': 'radius' }[label];
       const counts = new Map(); // value -> [before, after]
@@ -453,8 +466,12 @@ if (command === 'compare') {
         }
       }
       for (const [value, [was, now]] of counts) {
-        if (was === now) continue;
         const moves = movesOf(group, value);
+        if (was === now) {
+          // Nothing changed, and something should have: the map moves this value away and every use is still there.
+          if (sheet && now > 0 && moves?.length && !isTokenValue(group, value)) waiting.push({ label, value, was, now, kind: 'waiting', why: `moves to ${moves.join(', ')}; every use is still there` });
+          continue;
+        }
         const left = now > 0 ? `; ${plural(now, 'use')} left` : '';
         // A token stands for this very value: every token the map names for it, or some other token.
         const onToken = Boolean(sheet) && ((moves && !moves.length) || isTokenValue(group, value));
@@ -484,6 +501,7 @@ if (command === 'compare') {
     if (!sheet) lines.push('  Token values are unknown without --css <the generated custom properties>: the changes are sorted by the map alone, and a value that stays shows as mapped to its own token.');
     lines.push(`  Not explained by the map${unexplained.length ? ` (${unexplained.length}; each changed without anyone deciding it):` : ': none'}`, ...section(unexplained));
     lines.push(`  Explained${explained.length ? ` (${explained.length}):` : ': none'}`, ...section(explained));
+    if (waiting.length) lines.push(`  Not moved (${waiting.length}; the map moves each of these to another value, and its uses did not change. An exception or a browser's own control explains some. The rest is written in the sheet in a way "apply" does not rewrite, such as em: find it and replace it by hand):`, ...section(waiting.sort((a, b) => b.now - a.now)));
     const moved = explained.filter((c) => c.kind === 'move').length;
     lines.push(`  Summary: ${unexplained.length} not explained by the map, ${moved} ${sheet ? 'moved to a token' : 'in the map'}, ${sheet ? plural(explained.length - moved, 'token value') : 'token values unknown'}.`);
   }

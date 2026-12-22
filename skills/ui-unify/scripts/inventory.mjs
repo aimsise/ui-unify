@@ -7,7 +7,7 @@
 //   captures  pictures the user added for parts that could not be captured -> screenshots/ and inventory.json
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { TOKEN_GROUPS, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
+import { TOKEN_GROUPS, checkFormat, exists, fail, nowIso, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
 import { DOCS, readDoc, updateDoc } from './lib/docs.mjs';
 import { snapshot } from './lib/history.mjs';
 
@@ -36,6 +36,7 @@ if (args.help || !command) {
   process.exit(args.help ? 0 : 1);
 }
 const root = resolveRoot(args);
+await checkFormat(root);
 const file = (name) => path.join(root, name);
 
 const pascal = (text) =>
@@ -417,13 +418,14 @@ async function apply() {
       }
     });
   }
-  if (!args['keep-draft'] && draftFile === file('inventory.next.json')) await fs.rm(draftFile);
-
   const uncounted = items.filter((i) => (i.usageCount === null || i.usageCount === undefined) && !i.countNote).map((i) => i.id);
+  const clashes = clashingSuggestions([...TOKEN_GROUPS.flatMap((g) => tokens[g]), ...items].map((e) => ({ name: e.id, keys: [e.id], suggestion: e.suggestion })));
+  // With contradictions the draft stays, so that the curation can be corrected and applied again.
+  const keepDraft = args['keep-draft'] || clashes.length > 0;
+  if (!keepDraft && draftFile === file('inventory.next.json')) await fs.rm(draftFile);
   process.stdout.write(
-    (uncounted.length
-      ? `Note: ${uncounted.length} part(s) have no count from a code search and no note saying why (${uncounted.slice(0, 8).join(', ')}${uncounted.length > 8 ? ', ...' : ''}).\n`
-      : '') +
+    (uncounted.length ? `Note: ${uncounted.length} part(s) have no count from a code search and no note saying why (${uncounted.join(', ')}).\n` : '') +
+    (clashes.length ? `Suggestions that contradict each other (${clashes.length}); fix them in curation.json, then run curate and apply again, before the user sees them (the draft is kept for that):\n${clashes.map((c) => `  - ${c}`).join('\n')}\n` : '') +
     `Wrote ${file('inventory.json')} (round ${inventory.round})\n` +
       `  items: ${items.length}, values: ${TOKEN_GROUPS.map((g) => tokens[g].length).reduce((a, b) => a + b, 0)}\n` +
       (prev
@@ -434,6 +436,24 @@ async function apply() {
         : '') +
       `Next: node capture.mjs shoot\n`,
   );
+}
+
+/**
+ * Suggestions that cannot all be taken: the user may accept every one of them with a single click.
+ * Each entry is { name, keys, suggestion }; a suggested merge names one of the keys of its target.
+ */
+function clashingSuggestions(list) {
+  const byKey = new Map(list.flatMap((entry) => entry.keys.filter(Boolean).map((key) => [key, entry])));
+  const clashes = [];
+  for (const entry of list) {
+    const target = entry.suggestion?.action === 'merge' ? entry.suggestion.mergeInto : '';
+    if (!target) continue;
+    const other = byKey.get(target);
+    if (!other) clashes.push(`${entry.name} is suggested into ${target}, which is not in the inventory`);
+    else if (other.suggestion?.action === 'exception') clashes.push(`${entry.name} is suggested into ${other.name}, which you suggest as an exception`);
+    else if (other.suggestion?.action === 'merge') clashes.push(`${entry.name} is suggested into ${other.name}, which you suggest ${other.suggestion.mergeInto ? `into ${other.suggestion.mergeInto}` : 'to retire'}; point it at what stays`);
+  }
+  return clashes;
 }
 
 // ---- list ------------------------------------------------------------------------
@@ -576,11 +596,21 @@ async function curate() {
     for (const other of item.overlaps || []) if (!resolves(other)) missing.push(`${keyOf(item)}: overlaps -> ${other}`);
   }
 
+  // What `apply` would report as well: better found while the draft is still open.
+  // Group by group: a value is addressed by its text, and "8px" is a spacing step and a corner radius at once.
+  const clashes = [
+    ...TOKEN_GROUPS.map((group) => (draftDoc.tokens?.[group] || []).map((token) => ({ name: token.value, keys: [token.value, token.id], suggestion: token.suggestion }))),
+    draftDoc.items.map((item) => ({ name: keyOf(item), keys: [item.id, item.draftKey, ...Object.keys(earlier).filter((key) => earlier[key] === item.id)], suggestion: item.suggestion })),
+  ]
+    .flatMap((list) => clashingSuggestions(list))
+    .filter((line) => !/which is not in the inventory$/.test(line));
+
   await writeJson(draftFile, draftDoc);
   process.stdout.write(
     `Curated ${draftFile}\n  added ${counts.added}, changed ${counts.set}, folded ${counts.folded}, dropped ${counts.dropped}, values changed ${counts.values}\n` +
       `  parts now: ${draftDoc.items.length}\n` +
-      (missing.length ? `Not found (check the keys with: node inventory.mjs list):\n  ${missing.join('\n  ')}\n` : ''),
+      (missing.length ? `Not found (check the keys with: node inventory.mjs list):\n  ${missing.join('\n  ')}\n` : '') +
+      (clashes.length ? `Suggestions that contradict each other (${clashes.length}); the user can take all of them with one click, so fix them in curation.json and run curate again:\n  - ${clashes.join('\n  - ')}\n` : ''),
   );
   if (missing.length) process.exitCode = 2;
 }

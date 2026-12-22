@@ -6,7 +6,13 @@ Apps grow. After a few years there are six kinds of primary button, ninety color
 
 It is written in the open [Agent Skills](https://agentskills.io) format and does not depend on any particular agent, programming language or framework. No component workshop tool is needed.
 
-> **Status: beta.** The scripts and both pages pass an end-to-end run against the bundled sample app, on macOS with Node.js 20 and 25. An agent has followed all eight stages on the sample app from the text alone, and the guides were revised where it had to guess; the revised text has not been through a full run yet. No run on a real project has been made, other kinds of app (single-page apps, very large inventories) and the "renew" direction are untested, and so are Windows and Linux. Expect rough edges, and please [open an issue](../../issues) when you hit one.
+> **Status: beta.** Two things are still open before that label comes off: the sorting page has changed since a person last sorted a whole inventory on it, and no app that someone uses every day has gone through all eight stages; the projects from outside this repository were a static admin template and a public app showing sample data. Expect rough edges, and please [open an issue](../../issues) when you hit one. What has been checked:
+>
+> - **The scripts and both pages**: the browser runs described under [Development](#development) pass on Linux, macOS and Windows on every pull request. They cover a server-rendered sample app, a single-page one, a generated app with 320 distinct looks, and two public projects (an admin template of 103 pages and a single-page admin demo of 46 routes, some 1,000 and 390 entries; these two run on Linux).
+> - **The text**: three trials, on the text as it is now. In each, an agent that had never seen the skill followed all eight stages from the guides alone while a script played the user on the real pages, and the result was judged from what was left on disk. They cover both sample apps, both directions ("keep the current feel" and "start fresh"), both page languages, a user who takes the suggestions, one who sorts every card by hand, and one with wishes of their own (a color changed to a value the app did not have, a comment on one screen about something every screen uses). `tests/trial/records/` has the outcome of each, including what the agent could only get past by guessing.
+> - **A project that is not ours**: one of those trials ran on a public admin site built on a CSS framework. The template's own style sheet, some 11,000 lines, was edited where it is: about 1,200 literal values became references to tokens, and the pages came through unbroken. On the screens, 30 colors became 27 and 13 font sizes became 8; the share of uses that sit on a token rose from 73% to 86% for colors and from 63% to nearly all for font sizes. The framework's rules for parts the app never shows were left as they are, and the trial's record lists what the agent had to guess.
+> - **An app that runs on a server**: a public data browser written in Python, with server-side templates and a style sheet of its own, went through all eight stages once, started by its owner in a container and showing a sample database. It is not one of the recorded trials. On the 25 screens that were scanned, 28 colors became 25 and 22 spacing values became 11, and the share of color uses that sit on a token rose from 89% to 99%. Nothing stopped the agent. What it turned up is fixed in the scripts since, and the guides do not describe the new output yet: installing the screenshot tool removed an older browser from the machine's shared cache (it no longer tidies that cache); lengths written in `em` were neither rewritten nor reported, so the agent first told the user less was left than there was (`design.mjs apply` now lists them, and `compare --changes` lists what the map moves away and nothing moved); and `tokens-to-css.mjs` wrote nothing when `--out` and `--contrast` were given together.
+> - **A person at the page**: one person sorted the inventory of that admin site on the review page from start to finish, all 158 entries, in about half an hour. The record in `tests/trial/records/person.json` has the numbers and the two things that got in the way; both are fixed since ("Save now" says what was saved and where, and each overall direction says what it leads to), and nobody has sorted on the changed page yet.
 
 ## How it goes
 
@@ -37,13 +43,15 @@ The current design beside live, clickable proposals. Earlier rounds are kept, so
 
 ## What it works on
 
-Any web app that renders in a browser: component frameworks, server-rendered templates, or plain HTML and CSS with no build step. Native apps are not covered.
+Any web app that renders in a browser: component frameworks, server-rendered templates, or plain HTML and CSS with no build step. Single-page apps are covered: screens drawn in the browser, data that arrives after the page has loaded, routes kept after `#`, a session kept in the tab. Native apps are not covered.
+
+What the scan cannot see by itself is written down where it matters (patterns made of text alone, values used only on hover or focus, screens that need real data), and the sorting page names every screen that was missed or left out, with the reason.
 
 ## Requirements
 
 - An AI coding agent that can read and write files, run commands and see images, running on your machine.
-- Node.js 20 or later (for the bundled scripts; your project does not need to use Node.js). Tested on macOS with Node.js 20 and 25; Windows and Linux are untested so far.
-- For screenshots: a browser automation library and a browser, installed into the working folder on first use, after the agent asks you. Nothing is added to your app's dependencies.
+- Node.js 20 or later (for the bundled scripts; your project does not need to use Node.js). Checked on Linux, macOS and Windows.
+- For screenshots: a browser automation library and a browser, installed into the working folder on first use, after the agent asks you. Nothing is added to your app's dependencies. On Linux the browser may need system libraries; the install step checks that the browser starts and says what to do if it does not.
 
 Where one of these is missing there is a slower route; see [`references/fallbacks.md`](skills/ui-unify/references/fallbacks.md).
 
@@ -93,19 +101,27 @@ skills/ui-unify/     the skill
   references/        one guide per stage, the file formats, the fallbacks
   scripts/           Node.js scripts, standard library only
   assets/            the two page templates, their scripts and styles, page text (English, Japanese)
-fixtures/sample-app/ a small, deliberately inconsistent app for testing
-tests/               unit tests and an end-to-end run against the fixture
+fixtures/sample-app/ a small, deliberately inconsistent, server-rendered app for testing
+fixtures/spa-app/    its single-page counterpart
+tests/               unit tests and the browser runs against the fixtures
 ```
 
 ## Development
 
 ```
-npm test             unit tests, no browser needed
-npm run test:e2e     the whole flow against the fixture, in a real browser
-npm run demo         inventory the fixture and leave the review page running to try by hand
+npm test               unit tests, no browser needed
+npm run test:e2e       the whole flow against the server-rendered fixture, in a real browser
+npm run test:spa       the scan against the single-page fixture
+npm run test:scale     a generated app with 320 looks: time limits for the scan and the pages
+npm run test:browser   the three browser runs in a row
+npm run test:real      the scan, the pictures and the sorting page on two public projects, fetched at a pinned commit
+npm run trial:records  whether the trial records still match the skill
+npm run demo           inventory the fixture and leave the review page running to try by hand
 ```
 
-The end-to-end run copies the fixture to a temporary folder, scans and photographs it, drives both pages (choosing, pasting pictures, saving, reloading, editing from two sides, export and import), takes the inventory a second time, and checks that the project folder is left clean. Its first run installs the browser automation library into that temporary folder.
+The end-to-end run copies the fixture to a temporary folder, scans and photographs it, drives both pages (choosing, pasting pictures, saving, reloading, editing from two sides, export and import), checks that both pages can be used with the keyboard, name every control, keep their text readable in the light and the dark scheme and fit a window as narrow as a phone, takes the inventory a second time, and checks that the project folder is left clean. Each run installs the browser automation library into its temporary folder; on Linux, `UIU_E2E_WITH_DEPS=1` also installs the system libraries the browser needs.
+
+No automatic test can read the guides the way an agent does. That is what the trials are for: a fresh agent session, given only the skill and a project, works through all eight stages while a script plays the user on the real pages, and the result is judged from what is left on disk. A change to `SKILL.md` or the guides needs all three trials again, and every pull request checks that the records in `tests/trial/records/` match the text. `tests/trial/README.md` has the procedure.
 
 The repository must stay free of the names of AI products, vendors and models, and of personal paths. The unit tests check both. The list of names is deliberately not kept in this repository: set `UIU_BANNED_NAMES` to a comma-separated list, or write one name per line to `.local/banned-names.txt`. Without a list that check is skipped, and the test output says so. See `AGENTS.md` for the rules for contributors.
 

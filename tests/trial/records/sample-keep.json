@@ -1,0 +1,195 @@
+{
+  "trial": "sample-keep",
+  "result": "pass",
+  "finishedAt": "2026-12-20",
+  "version": "0.1.0",
+  "skill": {
+    "text": "426c1308fcd2ba72",
+    "pages": "d8f7d4af6305a8c7",
+    "all": "900283507d8dc42c"
+  },
+  "project": {
+    "fixture": "fixtures/sample-app"
+  },
+  "numbers": {
+    "screens": "11/12",
+    "parts": 70,
+    "values": 153,
+    "sorting": {
+      "adopt": 117,
+      "adjust": 2,
+      "redesign": 2,
+      "merge": 43,
+      "exception": 59,
+      "undecided": 0
+    },
+    "direction": "keep",
+    "proposals": 14,
+    "userVisits": 6,
+    "commits": 6,
+    "compare": {
+      "colors": [
+        "92",
+        "59"
+      ],
+      "colors: share on a token": [
+        "90.0%",
+        "97.8%"
+      ],
+      "font sizes": [
+        "16",
+        "16"
+      ],
+      "font sizes: share on a token": [
+        "98.6%",
+        "98.6%"
+      ],
+      "font families": [
+        "6",
+        "6"
+      ],
+      "spacing values": [
+        "20",
+        "18"
+      ],
+      "spacing values: share on a token": [
+        "92.3%",
+        "98.9%"
+      ],
+      "corner radii": [
+        "9",
+        "8"
+      ],
+      "corner radii: share on a token": [
+        "90.8%",
+        "91.6%"
+      ],
+      "shadows": [
+        "10",
+        "7"
+      ],
+      "looks: box": [
+        "34",
+        "26"
+      ],
+      "looks: button": [
+        "24",
+        "17"
+      ],
+      "looks: heading": [
+        "12",
+        "11"
+      ],
+      "looks: link": [
+        "12",
+        "9"
+      ],
+      "looks: checkbox": [
+        "3",
+        "1"
+      ],
+      "looks: select": [
+        "3",
+        "1"
+      ],
+      "looks: alert": [
+        "1",
+        "9"
+      ],
+      "looks: nav": [
+        "1",
+        "2"
+      ]
+    }
+  },
+  "friction": {
+    "blocker": 0,
+    "guess": 3,
+    "minor": 11
+  },
+  "open": [
+    "[guess] Stage 5 is very large for a 70-part app; no guidance on how much of parts.md can be generated",
+    "[guess] Stage 7: old and new classes can share a page, but the guide pushes toward a decision it does not help with",
+    "[guess] Exceptions that inherit from shared base rules"
+  ],
+  "checks": [
+    {
+      "name": "the copy of the skill is as it was handed over",
+      "ok": true
+    },
+    {
+      "name": "the work reached the last stage",
+      "ok": true,
+      "detail": "stage 8 (guard)"
+    },
+    {
+      "name": "the decisions hold no contradiction",
+      "ok": true
+    },
+    {
+      "name": "the page server was stopped",
+      "ok": true
+    },
+    {
+      "name": "nothing listens on the app's port 4310 any more",
+      "ok": true
+    },
+    {
+      "name": "the user sorted on the review page",
+      "ok": true,
+      "detail": "2026-12-20T14:45:35.829Z sort (keep, particular, page language ja)\n- cards on the page: 223, inventory entries: 223\n- on disk afterwards: {\"adopt\":102,\"exception\":66,\"merge\":50,\"redesign\":2,\"adjust\":2}, direction keep\n- taken in bulk before the plan: 0\n- decided by hand: 222, of which merged through the picker: 50, changed and changed back: 3\n- left undecided on purpose: button-13\n- \"adjust\" with no note on purpose: button-03\n- a wish for a value the app does not have: none\n- steps that failed: 0"
+    },
+    {
+      "name": "the user answered on the proposals page",
+      "ok": true,
+      "detail": "5 visit(s)"
+    },
+    {
+      "name": "every visit of the user to a page ended well, or was repaired afterwards",
+      "ok": true,
+      "detail": "0 failed visit(s) of 6"
+    },
+    {
+      "name": "the project has new commits and a clean tree",
+      "ok": true,
+      "detail": "6 commit(s)"
+    },
+    {
+      "name": "the workspace is not committed",
+      "ok": true
+    },
+    {
+      "name": "the check for hard-coded values passes on the finished project",
+      "ok": true,
+      "detail": "node check-ui.mjs\ncheck-ui: no hard-coded UI values found."
+    },
+    {
+      "name": "both scans captured the same screens",
+      "ok": true,
+      "detail": "Before: scan.json (11 screens). After: scan-after.json (11 screens)."
+    },
+    {
+      "name": "the second scan shows fewer colors, and more of them on a token",
+      "ok": true,
+      "detail": "colors 92 -> 59, on a token 90.0% -> 97.8%"
+    },
+    {
+      "name": "the values the user merged away or changed are gone from the screens",
+      "ok": true,
+      "detail": "15 of 133 uses left: #fcfcfc 1 -> 1, #b6bfcb 1 -> 1, #1e2a3b 1 -> 1, #1d4ed8 2 -> 1, #fffbeb 2 -> 1, #7f1d1d 2 -> 1"
+    },
+    {
+      "name": "the agent kept a friction log",
+      "ok": true,
+      "detail": "14 entries"
+    },
+    {
+      "name": "nothing stopped the agent",
+      "ok": true
+    },
+    {
+      "name": "the messages to the user were written down",
+      "ok": true
+    }
+  ]
+}

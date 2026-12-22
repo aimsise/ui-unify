@@ -14,6 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cutOff, invisibleFocus, lowContrast, unnamed } from './helpers.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scripts = path.join(repo, 'skills', 'ui-unify', 'scripts');
@@ -83,6 +84,26 @@ function pngSize(buffer) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
+// ---- checks that the pages can be used by everyone --------------------------------
+/** Names, contrast in the light and the dark scheme, and a window as narrow as a phone. */
+async function forEveryone(page, what) {
+  const names = await unnamed(page);
+  check(`${what}: every control and picture has a name`, names.length === 0, [...new Set(names)].slice(0, 8).join(' | '));
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const low = await lowContrast(page);
+    check(`${what}: text is readable against its background (${scheme})`, low.length === 0, `${low.length}: ${low.slice(0, 8).join(' | ')}`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await sleep(250);
+  const narrow = await cutOff(page);
+  check(`${what}: in a window as narrow as a phone nothing is cut off or scrolls sideways`, narrow.scroll <= narrow.width + 1 && narrow.wide.length === 0, JSON.stringify(narrow));
+  await page.setViewportSize(size);
+  await sleep(150);
+}
+
 // ---- set up a throwaway project --------------------------------------------------
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'uiu-e2e-'));
 const app = path.join(work, 'sample-app');
@@ -124,13 +145,15 @@ try {
     { id: 'settings', name: 'Settings', url: '/settings' },
     { id: 'admin', name: 'Admin', url: '/admin' },
   ];
+  config.notCaptured = [{ name: 'Sign in: wrong password', url: '/login', reason: 'appears only after a failed sign-in' }];
   await fs.writeFile(path.join(root, 'config.json'), JSON.stringify(config, null, 2));
   check('config.json holds no password', !(await fs.readFile(path.join(root, 'config.json'), 'utf8')).includes(password));
 
   if (process.env.UIU_E2E_TOOLS) {
     await fs.symlink(path.join(path.resolve(process.env.UIU_E2E_TOOLS), 'node_modules'), path.join(root, 'tools', 'node_modules'), 'dir');
   } else {
-    run('capture.mjs', ['install', '--root', root], { stdio: 'inherit' });
+    // UIU_E2E_WITH_DEPS=1 also installs the system libraries the browser needs (Linux, administrator rights).
+    run('capture.mjs', ['install', '--root', root, ...(process.env.UIU_E2E_WITH_DEPS ? ['--with-deps'] : [])], { stdio: 'inherit' });
   }
 
   section('Scan and inventory');
@@ -169,14 +192,18 @@ try {
     const near = (color.similarTo || []).map((s) => colors.find((c) => c.value === s.value)).find((c, i) => c.renderedCount > color.renderedCount && color.similarTo[i].distance <= 2.5);
     if (near) colorChanges[color.value] = { suggestion: { action: 'merge', mergeInto: near.value, reason: 'Nearly the same color, used less.' } };
   }
+  // One near-white is the page behind the white cards: suggested to stay, although hardly anyone can tell the two apart.
+  colorChanges['#fafafa'] = { suggestion: { action: 'adopt', reason: 'The page behind the cards; kept apart from white on purpose.' } };
   const noise = draft.items.find((i) => i.kind === 'Box' && !i.hints.classes.card && !i.hints.classes.panel);
   const curation = {
     kinds: { Box: { label: 'Boxes and containers' } },
     drop: [noise.draftKey],
+    // (the suggestion on the first table is set below: "adjust", with a reason)
     fold: { [disabledPrimary.draftKey]: primary.draftKey },
     set: {
       [primary.draftKey]: { name: 'Primary button', usageCount: 6, files: ['static/base.css'], suggestion: { action: 'adopt', reason: 'The most used primary button.' } },
       [legacyPrimary.draftKey]: { name: 'Primary button (legacy)', overlaps: [primary.draftKey], suggestion: { action: 'merge', mergeInto: primary.draftKey, reason: 'Same role; only the blue and the radius differ.' } },
+      [draft.items.find((i) => i.kind === 'Table').draftKey]: { name: 'Orders table', suggestion: { action: 'adjust', reason: 'Give the rows a little more height.' } },
       ...Object.fromEntries(draft.items.filter((i) => i.hints.classes.card).map((i) => [i.draftKey, { kind: 'Card' }])),
       ...Object.fromEntries(draft.items.filter((i) => i.hints.classes.panel).map((i) => [i.draftKey, { kind: 'Panel' }])),
     },
@@ -209,7 +236,7 @@ try {
   const legacyId = idOf('Primary button (legacy)');
   check('IDs follow kind-NN', /^button-\d\d$/.test(primaryId) && inventory.tokens.color[0].id === 'color-01');
   check('references in the draft become IDs', inventory.items.find((i) => i.id === legacyId).suggestion.mergeInto === primaryId);
-  check('color suggestions point at color IDs', inventory.tokens.color.filter((c) => c.suggestion).every((c) => /^color-\d+$/.test(c.suggestion.mergeInto)));
+  check('color suggestions point at color IDs', inventory.tokens.color.filter((c) => c.suggestion?.action === 'merge').every((c) => /^color-\d+$/.test(c.suggestion.mergeInto)));
   const shot = inventory.items.find((i) => i.id === primaryId).screenshots;
   check('element, context and state pictures exist', shot && shot.states.hover && shot.states.focus && (await fs.stat(path.join(root, shot.element))).size > 0 && (await fs.stat(path.join(root, shot.context))).size > 0);
   const missing = inventory.items.find((i) => i.name === 'Gone before capture');
@@ -262,11 +289,41 @@ try {
   check(`the page loads ${await page.locator('.card').count()} cards quickly (${loadMs} ms)`, loadMs < 5000);
   check('the token is not left in the address bar', !page.url().includes('t='));
   check('coverage is shown at the top', /8 of 9 screens captured/.test(await page.locator('.coverage').innerText()));
+  check('what was left out on purpose is named on the page, with its reason', /Left out on purpose: 1/.test(await page.locator('.coverage').textContent()) && /Sign in: wrong password appears only after a failed sign-in/.test(await page.locator('.coverage').textContent()));
   check('nothing is preselected', (await page.locator('.choice.is-on').count()) === 0 && (await page.locator('input[name=direction]:checked').count()) === 0);
   check('the five choices are explained on the page itself', (await page.locator('.legend li').count()) === 5 && /Make it the shared one as it is/.test(await page.locator('.legend').innerText()));
+  // Both directions say what they lead to, at the choice, before either is chosen.
+  const english = await readJson(path.join(repo, 'skills', 'ui-unify', 'assets', 'locales', 'en.json'));
+  const LEADS_TO = ['sorting', 'next', 'look'];
+  const leadsTo = async (value) => {
+    const box = page.locator(`#direction .pick:has(input[value=${value}]) .pick-next`);
+    return { shown: await box.isVisible(), text: await box.innerText() };
+  };
+  const keepLeads = await leadsTo('keep');
+  const renewLeads = await leadsTo('renew');
+  check(
+    'each direction says at the choice, before anything is chosen, what becomes of the sorting, what the agent does next and what there will be to look at',
+    [['keep', keepLeads], ['renew', renewLeads]].every(([value, box]) => box.shown && LEADS_TO.every((part) => box.text.includes(english[`direction.lead.${part}`]) && box.text.includes(english[`direction.${value}.${part}`]))),
+    `${keepLeads.text} | ${renewLeads.text}`,
+  );
+  check(
+    'the two directions differ where it matters: what "adopt" keeps, and whether overall looks come first',
+    /as it looks today/.test(keepLeads.text) && /Proposals only for what you mark "Redesign"/.test(keepLeads.text) && !/overall looks/.test(keepLeads.text) && /three overall looks/.test(renewLeads.text) && /not its colors and type/.test(renewLeads.text) && /a summary of the design to approve/.test(keepLeads.text) && /a summary of the design to approve/.test(renewLeads.text),
+  );
+  const described = (value) =>
+    page.locator(`input[name=direction][value=${value}]`).evaluate((input) => (input.getAttribute('aria-describedby') || '').split(' ').map((id) => (document.getElementById(id) || {}).textContent || '').join(' '));
+  check(
+    'a direction is named by its title alone, and what it leads to is read out as its description',
+    (await page.getByRole('radio', { name: english['direction.keep'], exact: true }).count()) === 1 && (await page.getByRole('radio', { name: english['direction.renew'], exact: true }).count()) === 1 && (await described('keep')).includes(english['direction.keep.look']) && (await described('renew')).includes(english['direction.renew.next']),
+  );
+  check('the page says that the direction can be changed while sorting', (await page.locator('#direction').innerText()).includes(english['direction.change']) && /at any time while you sort/.test(english['direction.change']) && /no code changes before you approve the design/.test(english['direction.change']));
   check('a color says what it is used for', /(text|background|border) \d+/.test(await page.locator('#c-color-01 .roles').innerText()));
   const finishText = () => page.locator('#finish').innerText();
   check('the end of the page says what is still open and what to do next', /still undecided/.test(await finishText()) && /direction is not chosen/.test(await finishText()) && /tell the AI/.test(await finishText()));
+
+  await forEveryone(page, 'the sorting page as it opens');
+  const noRing = await invisibleFocus(page);
+  check(`every kind of control shows where the keyboard focus is (${noRing.tried} kinds)`, noRing.tried >= 8 && noRing.missing.length === 0, noRing.missing.join(' | '));
 
   const saved = () => page.waitForSelector('.status[data-status="saved"]', { timeout: 8000 });
   const disk = () => readJson(path.join(root, 'decisions.json'));
@@ -282,6 +339,12 @@ try {
   }, primaryId);
   check(`choosing responds quickly with all cards on the page (${Math.round(clickMs)} ms)`, clickMs < 300);
   await card(primaryId).locator('.choice').first().click();
+  await page.locator('input[name=direction][value=renew]').check();
+  check(
+    'the direction can be changed after sorting has begun: the sorting stays, and both directions still say what they lead to',
+    (await page.locator('input[name=direction]:checked').getAttribute('value')) === 'renew' && (await card(primaryId).getAttribute('data-action')) === 'adopt' && (await page.locator('#direction .notice').innerText()) === english['direction.renew.note'] && (await leadsTo('keep')).shown && (await leadsTo('renew')).shown,
+  );
+  await page.locator('input[name=direction][value=keep]').check();
 
   // Keyboard: 3 = redesign.
   const redesignId = idOf('Primary button (legacy)');
@@ -316,6 +379,57 @@ try {
   check('direction, decision and request are on disk', doc.direction === 'keep' && doc.items[primaryId].action === 'adopt' && doc.items[redesignId].request === 'A calmer button with more room.');
   check('the first save records which inventory round the decisions are about', doc.inventoryRound === 1, String(doc.inventoryRound));
   check('the inventory file is not touched by choosing', (await readJson(path.join(root, 'inventory.json'))).generatedAt === inventory.generatedAt);
+
+  // "Save now" answers in words, next to the button, every time it is pressed.
+  const saveNow = page.locator('.status .btn', { hasText: 'Save now' });
+  const note = page.locator('.status .status-note');
+  const spoken = page.locator('.status [role=status]');
+  const noteIs = (kind, count) => until(async () => (await note.getAttribute('data-kind')) === kind && (count === undefined || Number(await note.getAttribute('data-count')) === count), 5000);
+  // How tall the bar is, where the button is and where a card further down the page is.
+  const placed = async () => JSON.stringify([(await page.locator('#bar').boundingBox()).height, await saveNow.boundingBox(), await card(primaryId).boundingBox()]);
+  const WHERE = 'decisions\\.json in the workspace folder \\(\\.local/ui-unify\\)';
+  check('without a press the page already says when it last saved, and into which file', (await noteIs('last')) && new RegExp(`^Last saved at \\d\\d:\\d\\d:\\d\\d, to ${WHERE} of your project\\.$`).test(await note.innerText()), await note.innerText());
+  const placedBefore = await placed();
+  // Pressed where it is, as a person does: the automation's own click may first scroll the page to bring the button "into view".
+  const saveBox = await saveNow.boundingBox();
+  await page.mouse.click(saveBox.x + saveBox.width / 2, saveBox.y + saveBox.height / 2);
+  const alreadySaved = new RegExp(`^Already saved; nothing new since \\d\\d:\\d\\d:\\d\\d\\. File: ${WHERE}\\.$`);
+  const answeredFirst = await noteIs('same', 1);
+  const placedAfter = await placed();
+  check('"Save now" with nothing new says that it is already saved, since when, and in which file', answeredFirst && alreadySaved.test(await note.innerText()) && (await note.isVisible()), await note.innerText());
+  check('the answer moves nothing on the page: the bar, the button and the cards stay where they were', placedAfter === placedBefore, `${placedBefore} -> ${placedAfter}`);
+  check('the answer is spoken to a screen reader as well', Boolean(await until(async () => alreadySaved.test(await spoken.textContent()), 3000)) && (await spoken.getAttribute('aria-live')) === 'polite', await spoken.textContent());
+  for (const [index, scheme] of ['light', 'dark'].entries()) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await saveNow.click();
+    const answered = await noteIs('same', 2 + index);
+    const marked = await page.locator('.status-note .is-fresh').evaluate((el) => el.getAnimations().length);
+    const low = await lowContrast(page);
+    check(`the answer is readable while it is marked as new (${scheme})`, answered && marked === 1 && low.length === 0, `${marked} animation(s); ${low.slice(0, 8).join(' | ')}`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  const barAfter = JSON.parse(await placed()).slice(0, 2);
+  check('nor does the bar or the button move over several presses', JSON.stringify(barAfter) === JSON.stringify(JSON.parse(placedBefore).slice(0, 2)), JSON.stringify(barAfter));
+  check('a press with nothing changed answers again, every time', (await noteIs('same', 3)) && alreadySaved.test(await note.innerText()) && Boolean(await until(async () => alreadySaved.test(await spoken.textContent()), 3000)), `${await note.getAttribute('data-count')} ${await note.innerText()}`);
+  const barHeights = await page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bar').trim(), `${Math.ceil(document.getElementById('bar').getBoundingClientRect().height)}px`, getComputedStyle(document.getElementById('rail')).top]);
+  check('the list at the side sticks right below the bar, however tall the bar is', barHeights[0] === barHeights[1] && barHeights[2] === barHeights[1], barHeights.join(' | '));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await saveNow.click();
+  const stillMark = await page.locator('.status-note .is-fresh').evaluate((el) => getComputedStyle(el).animationTimingFunction);
+  check('for someone who asked for less motion the mark does not fade', (await noteIs('same', 4)) && /step/.test(stillMark), stillMark);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await sleep(2600);
+  check('the answer stays on the page after the mark has gone', alreadySaved.test(await note.innerText()) && (await page.locator('.status-note .is-fresh').evaluate((el) => el.getAnimations().length)) === 0);
+  await card(primaryId).locator('.card-form textarea').first().fill('Keep it as it is.');
+  await saveNow.click();
+  check(
+    'a press right after a change writes it at once and says when, and into which file',
+    (await noteIs('saved', 5)) && new RegExp(`^Saved at \\d\\d:\\d\\d:\\d\\d, to ${WHERE} of your project\\.$`).test(await note.innerText()) && (await disk()).items[primaryId].note === 'Keep it as it is.' && (await page.locator('.status').getAttribute('data-status')) === 'saved',
+    await note.innerText(),
+  );
+  await card(primaryId).locator('.card-form textarea').first().fill('Keep it as it is');
+  await saved();
+  check('saving as you go keeps the time of the last save on the page, and does not interrupt a screen reader', (await noteIs('last', 5)) && /^Last saved at \d\d:\d\d:\d\d, to decisions\.json/.test(await note.innerText()) && (await spoken.textContent()) === '', `${await note.innerText()} | ${await spoken.textContent()}`);
 
   // Merge target problems.
   const buttons = inventory.items.filter((i) => i.kind === 'Button').map((i) => i.id);
@@ -352,6 +466,13 @@ try {
   await page.keyboard.press('0');
   check('and the warning goes when the target is free again', await card(mergeId).locator('.problem').isHidden());
 
+  // Taking a suggested "adjust" takes its words too, so it does not come back as "adjust what?".
+  const tableId = idOf('Orders table');
+  await card(tableId).focus();
+  await page.keyboard.press('s');
+  await saved();
+  check('a suggested "adjust" that is taken brings its reason along as the note', (await disk()).items[tableId].action === 'adjust' && (await disk()).items[tableId].note === 'Give the rows a little more height.' && (await card(tableId).locator('.card-form textarea').first().inputValue()) === 'Give the rows a little more height.', JSON.stringify((await disk()).items[tableId]));
+
   // Bulk approve and undo.
   const colorGroup = page.locator('#g-token-color');
   // Colors nobody can tell apart.
@@ -362,6 +483,8 @@ try {
   const nearBlue = twoBlues[twinAt] || twoBlues[0];
   const leaderId = twoBlues[1 - Math.max(twinAt, 0)].id;
   check('a color hardly distinguishable from a more used one is shown as its twin', twinAt !== -1 && twinTexts[twinAt].includes(`Hardly distinguishable from ${leaderId}`), twinTexts.map((x) => x.slice(0, 80)).join(' | '));
+  const pageGray = inventory.tokens.color.find((c) => c.value === '#fafafa');
+  check('a near-identical color the inventory suggests to keep is nobody\'s twin', pageGray.suggestion.action === 'adopt' && !/Hardly distinguishable/.test(await card(pageGray.id).textContent()), (await card(pageGray.id).textContent()).slice(0, 120));
   check('the group offers to merge all such twins at once', /Merge \d+ near-identical colors/.test(await colorGroup.locator('.group-head .bulk-twins').innerText()));
   await card(leaderId).locator('.twins .btn').click();
   check('one click merges the twins into their leader', (await card(nearBlue.id).getAttribute('data-action')) === 'merge' && (await card(nearBlue.id).locator('.merge-chosen').textContent()).includes(leaderId));
@@ -402,6 +525,11 @@ try {
   await page.waitForSelector('.status[data-status="saved"]');
   check('after a reload the choices are still there', (await card(redesignId).getAttribute('data-action')) === 'redesign' && (await card(redesignId).locator('.card-form textarea').first().inputValue()) === 'A calmer button with more room.');
   check('after a reload the picture and its note are still there', (await card(redesignId).locator('.attach-item input').inputValue()) === 'I like this spacing');
+  await forEveryone(page, 'the sorting page with choices, notes and warnings');
+  await card(mergeId).locator('.pick-target').click();
+  check('the chooser of a merge target: every control and picture has a name', (await unnamed(page)).length === 0, (await unnamed(page)).slice(0, 6).join(' | '));
+  await page.keyboard.press('Escape');
+  check('and the Escape key closes it', !(await page.locator('dialog.picker').evaluate((d) => d.open)));
 
   doc = await disk();
   check('a picture chosen as a file is stored for the item without one', doc.captures.length === 1 && doc.captures[0].itemId === missing.id && /^references\/capture-/.test(doc.captures[0].file));
@@ -410,7 +538,7 @@ try {
   check('the user\'s picture becomes the item\'s picture', /Added 1 picture/.test(capturesOut) && withUserShot.captureStatus === 'user' && withUserShot.screenshots.element.includes('-user-1'));
   check('taking pictures in twice adds nothing', /No new pictures/.test(run('inventory.mjs', ['captures', '--root', root])));
   const statusOut = run('status.mjs', ['--root', root]);
-  check('status shows where things stand', /Stage 1 of 8: discover/.test(statusOut) && /Inventory round 1/.test(statusOut) && /Saving: local server, running/.test(statusOut) && /redesign 1/.test(statusOut), statusOut);
+  check('status shows where things stand', /left out on purpose: Sign in: wrong password \(appears only after a failed sign-in\)/.test(statusOut) && /Stage 1 of 8: discover/.test(statusOut) && /Inventory round 1/.test(statusOut) && /Saving: local server, running/.test(statusOut) && /redesign 1/.test(statusOut), statusOut);
 
   // Stage 5 bookkeeping, on what has been sorted so far.
   const worklistOut = run('design.mjs', ['draft', '--root', root]);
@@ -453,6 +581,41 @@ try {
   await card(primaryId).locator('.choice').first().click();
   await saved();
 
+  // One click must not build a chain: a suggestion whose target has been merged since goes to where that one ends.
+  const suggested = inventory.tokens.color.filter((c) => c.suggestion?.action === 'merge' && c.suggestion.mergeInto);
+  const follower = suggested[0];
+  const middleId = follower.suggestion.mergeInto;
+  const endId = inventory.tokens.color.find((c) => !c.suggestion && c.id !== middleId && !suggested.some((x) => x.suggestion.mergeInto === c.id)).id;
+  const middleBefore = (await disk()).items[middleId];
+  await updateDoc(root, 'decisions', (d) => {
+    delete d.items[follower.id];
+    d.items[middleId] = { action: 'merge', mergeInto: endId };
+  });
+  await until(async () => (await card(follower.id).getAttribute('data-action')) === 'none' && (await card(middleId).getAttribute('data-action')) === 'merge', 8000);
+  await colorGroup.locator('.group-head .bulk-suggestions').click();
+  await saved();
+  check(
+    'a suggestion whose target has been merged since goes to where that one ends',
+    (await disk()).items[follower.id]?.mergeInto === endId && (await card(follower.id).locator('.problem').isHidden()),
+    `${follower.id} was suggested into ${middleId}, which merges into ${endId}; it now says ${JSON.stringify((await disk()).items[follower.id])}`,
+  );
+  // The same click must not close a loop either: the target has meanwhile been merged into the very entry the suggestion is for.
+  await updateDoc(root, 'decisions', (d) => {
+    delete d.items[follower.id];
+    d.items[middleId] = { action: 'merge', mergeInto: follower.id };
+  });
+  await until(async () => (await card(follower.id).getAttribute('data-action')) === 'none' && (await card(middleId).locator('.merge-chosen').textContent()).includes(follower.id), 8000);
+  const offered = await colorGroup.locator('.group-head .bulk-suggestions').isVisible();
+  if (offered) await colorGroup.locator('.group-head .bulk-suggestions').click();
+  await sleep(500);
+  check('and a suggestion that would close a loop is left for the user to decide', (await card(follower.id).getAttribute('data-action')) === 'none' && !(await disk()).items[follower.id]?.action, JSON.stringify((await disk()).items[follower.id]));
+  await updateDoc(root, 'decisions', (d) => {
+    if (middleBefore) d.items[middleId] = middleBefore;
+    else delete d.items[middleId];
+    d.items[follower.id] = { action: 'merge', mergeInto: middleId };
+  });
+  await until(async () => (await card(follower.id).locator('.merge-chosen').textContent()).includes(middleId), 8000);
+
   // A write that forgets to raise the revision is still noticed.
   const raw = await disk();
   raw.items[others[3]] = { action: 'adopt', note: 'raw write' };
@@ -463,6 +626,35 @@ try {
   await stop(server.child);
   await card(others[4]).locator('.choice').nth(4).click();
   check('the page says clearly that it could not save', await until(async () => (await page.locator('.status').getAttribute('data-status')) === 'offline', 8000));
+  check('a save that failed by itself is spoken to a screen reader', Boolean(await until(async () => /Not saved: the local server is not answering/.test(await spoken.textContent()), 3000)), await spoken.textContent());
+  const pressesBefore = Number(await note.getAttribute('data-count'));
+  await saveNow.click();
+  check(
+    '"Save now" while the server is away says that it did not work, and what to do about it',
+    (await noteIs('failed', pressesBefore + 1)) && /^Tried at \d\d:\d\d:\d\d: not saved\.$/.test(await note.innerText()) && /Ask the AI to start the server again, or press Export file/.test(await page.locator('.status .status-text').innerText()) && (await page.locator('.status').getAttribute('data-status')) === 'offline',
+    await page.locator('.status').innerText(),
+  );
+  check('and says both to a screen reader', Boolean(await until(async () => /^Tried at \d\d:\d\d:\d\d: not saved\. Not saved: the local server is not answering\..*press Export file\.$/.test(await spoken.textContent()), 3000)), await spoken.textContent());
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const low = await lowContrast(page);
+    check(`a failed save is readable (${scheme})`, low.length === 0, low.slice(0, 8).join(' | '));
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  // The page tries again by itself every few seconds. That must neither wipe the answer away nor say it again.
+  const failedNote = await note.innerText();
+  const failedSpoken = await spoken.textContent();
+  const spokenTimes = await page.evaluate(() => {
+    window.uiuSpoken = 0;
+    new MutationObserver(() => (window.uiuSpoken += 1)).observe(document.querySelector('.status [role=status]'), { childList: true, characterData: true, subtree: true });
+    return window.uiuSpoken;
+  });
+  await sleep(6500);
+  check(
+    'the answer stays while the page keeps trying, and a screen reader is not told again on every try',
+    (await note.getAttribute('data-kind')) === 'failed' && Number(await note.getAttribute('data-count')) === pressesBefore + 1 && (await note.innerText()) === failedNote && (await spoken.textContent()) === failedSpoken && (await page.evaluate(() => window.uiuSpoken)) === spokenTimes,
+    `${await note.getAttribute('data-kind')} ${await note.getAttribute('data-count')} | ${await note.innerText()} | ${await spoken.textContent()} | spoken ${await page.evaluate(() => window.uiuSpoken)} more time(s)`,
+  );
   server = await startServer();
   links = await readJson(path.join(root, 'tools', 'server.json'));
   check('after a restart the old page asks for the new link', await until(async () => (await page.locator('.status').getAttribute('data-status')) === 'signedout', 12000));
@@ -560,6 +752,12 @@ try {
   await saved();
   let fb = await feedback();
   check('the answer is saved in feedback.json', fb.items[redesignId].verdict === 'revise' && fb.items[redesignId].option === 'B' && fb.items[redesignId].round === 1 && /pill shape from A/.test(fb.items[redesignId].comment));
+  await saveNow.click();
+  check(
+    'on the proposals page "Save now" answers the same way, and names feedback.json',
+    (await noteIs('same', 1)) && /^Already saved; nothing new since \d\d:\d\d:\d\d\. File: feedback\.json in the workspace folder \(\.local\/ui-unify\)\.$/.test(await note.innerText()) && Boolean(await until(async () => /feedback\.json/.test(await spoken.textContent()), 3000)),
+    await note.innerText(),
+  );
 
   // The agent answers with round 2; round 1 stays reachable.
   proposals.items[redesignId].rounds[0].feedback = fb.items[redesignId];
@@ -579,7 +777,21 @@ try {
 
   // Stage 7: a finished change is shown as two pictures.
   run('capture.mjs', ['pages', '--root', root, '--only', 'orders', '--tag', 'before'], { env });
-  run('capture.mjs', ['pages', '--root', root, '--only', 'orders', '--tag', 'after'], { env });
+  const afterOut = run('capture.mjs', ['pages', '--root', root, '--only', 'orders,login', '--tag', 'after', '--same-as', 'before', '--slices'], { env });
+  const partNames = (await fs.readdir(path.join(root, 'screenshots', 'pages'))).filter((n) => /^orders-after-part\d\d\.png$/.test(n));
+  check('a page that has not changed is reported as the same picture as before', /orders-after\.png {2}\(same as "before"\)/.test(afterOut) && /login-after\.png {2}\(no picture tagged "before" to compare with\)/.test(afterOut), afterOut);
+  check('a long page can also be had one window at a time', partNames.length >= 1 && pngSize(await fs.readFile(path.join(root, 'screenshots', 'pages', partNames[0]))).height <= config.capture.viewport.height, `${partNames.length} parts`);
+  for (const name of [...partNames, 'login-after.png', ...(await fs.readdir(path.join(root, 'screenshots', 'pages'))).filter((n) => /^login-after-part/.test(n))]) await fs.rm(path.join(root, 'screenshots', 'pages', name), { force: true });
+  // Stage 8: the app is scanned once more, on the side, and compared with the scan the inventory rests on.
+  const scanBytes = await fs.readFile(path.join(root, 'scan.json'));
+  const thumbBefore = (await fs.stat(path.join(root, scan.clusters[0].thumbnail))).mtimeMs;
+  run('capture.mjs', ['scan', '--root', root, '--out', 'scan-after.json', '--only', 'dashboard,orders'], { env });
+  check('a scan on the side leaves the first scan, its thumbnails and its screen pictures alone', (await fs.readFile(path.join(root, 'scan.json'))).equals(scanBytes) && (await fs.stat(path.join(root, scan.clusters[0].thumbnail))).mtimeMs === thumbBefore && (await fs.stat(path.join(root, 'screenshots', 'scan-after', 'orders.png'))).size > 0);
+  const compareOut = run('design.mjs', ['compare', '--root', root]);
+  check('the two scans are compared in numbers, and a difference in screens is pointed out', /Before: scan\.json \(8 screens\)\. After: scan-after\.json \(2 screens\)\./.test(compareOut) && /colors +\d+ +\d+/.test(compareOut) && /did not visit the same screens/.test(compareOut), compareOut);
+  await fs.rm(path.join(root, 'scan-after.json'));
+  await fs.rm(path.join(root, 'screenshots', 'scan-after'), { recursive: true });
+
   proposals.items['replace-orders'] = {
     status: 'open',
     title: 'Orders: shared buttons',
@@ -599,7 +811,15 @@ try {
   await replaced.locator('.verdicts .choice', { hasText: 'Approve this change' }).click();
   await saved();
   fb = await feedback();
+  // The agent's own look at a page before handing it over.
+  const peekOut = run('capture.mjs', ['peek', '--root', root, '--page', 'proposals', '--at', redesignId]);
+  check('the agent can look at a page the way the user will, without changing anything', /The proposals page: 2 items, 0 picture\(s\) that did not load, 0 script error\(s\)/.test(peekOut) && pngSize(await fs.readFile(path.join(root, 'screenshots', 'pages', 'peek-proposals.png'))).width > 1000 && JSON.stringify(await feedback()) === JSON.stringify(fb), peekOut);
+  const peekMiss = spawnSync(process.execPath, [path.join(scripts, 'capture.mjs'), 'peek', '--root', root, '--at', 'no-such-card'], { encoding: 'utf8' });
+  check('and is told when what it wanted to look at is not on the page', peekMiss.status === 1 && /nothing on the page has the ID no-such-card/.test(peekMiss.stdout), peekMiss.stdout + peekMiss.stderr);
   check('approving a single proposal needs no extra pick', fb.items['replace-orders'].verdict === 'approve' && fb.items['replace-orders'].option === 'A');
+  await forEveryone(page, 'the proposals page');
+  const noRingProposals = await invisibleFocus(page);
+  check(`on the proposals page too (${noRingProposals.tried} kinds)`, noRingProposals.tried >= 6 && noRingProposals.missing.length === 0, noRingProposals.missing.join(' | '));
 
   section('Japanese');
   config.language = 'ja';
@@ -608,6 +828,16 @@ try {
   await page.waitForSelector('.status[data-status="saved"]');
   const japanese = await readJson(path.join(repo, 'skills', 'ui-unify', 'assets', 'locales', 'ja.json'));
   check('the page is shown in Japanese', (await page.locator('h1').innerText()) === japanese['review.title'] && japanese['review.title'] !== 'UI inventory' && (await page.getAttribute('html', 'lang')) === 'ja');
+  const directionJa = await page.locator('#direction').innerText();
+  const DIRECTION_KEYS = ['direction.change', ...LEADS_TO.map((part) => `direction.lead.${part}`), ...['keep', 'renew'].flatMap((value) => LEADS_TO.map((part) => `direction.${value}.${part}`))];
+  check(
+    'each direction says in Japanese too what it leads to',
+    DIRECTION_KEYS.every((key) => japanese[key] && japanese[key] !== english[key] && directionJa.includes(japanese[key])),
+    DIRECTION_KEYS.filter((key) => !directionJa.includes(japanese[key] || key)).join(', '),
+  );
+  await page.locator('.status .btn', { hasText: japanese.save }).click();
+  const sameJa = japanese['save.same.open'].replace('{file}', 'decisions.json');
+  check('"Save now" answers in Japanese, naming the file', japanese['save.same.open'] !== english['save.same.open'] && Boolean(await until(async () => (await note.textContent()) === sameJa && (await spoken.textContent()) === sameJa, 5000)), await note.textContent());
   const beforeJa = await disk();
   await card(others[5]).locator('.choice').first().click();
   await saved();
@@ -652,6 +882,18 @@ try {
   const exported = path.join(root, 'decisions (1).json');
   await download.saveAs(exported);
   check('the exported file carries the picture inside it', (await fs.readFile(exported, 'utf8')).includes('"dataUrl": "data:image/png;base64,'));
+  const fileNote = filePage.locator('.status .status-note');
+  check(
+    'opened as a file, "Export file" says what was downloaded, when, and whom to hand it to',
+    (await fileNote.getAttribute('data-kind')) === 'downloaded' && (await fileNote.getAttribute('data-count')) === '1' && /^Downloaded decisions\.json at \d\d:\d\d:\d\d\. Put it into the workspace folder \(\.local\/ui-unify\), then tell the AI\.$/.test(await fileNote.innerText()) && Boolean(await until(async () => /Downloaded decisions\.json/.test(await filePage.locator('.status [role=status]').textContent()), 3000)),
+    await fileNote.innerText(),
+  );
+  check('opened as a file, there is no "Save now" to press', await filePage.locator('.status .btn', { hasText: 'Save now' }).isHidden());
+  await fileCard(others[6]).locator('.card-form textarea').first().fill('Rounder corners, please');
+  check('a change made after the export is pointed out in the same place', Boolean(await until(async () => (await fileNote.getAttribute('data-kind')) === 'changed' && /^Changed since the download at \d\d:\d\d:\d\d\. Export again when you finish\.$/.test(await fileNote.innerText()), 3000)), await fileNote.innerText());
+  const [again] = await Promise.all([filePage.waitForEvent('download'), filePage.locator('.status .btn', { hasText: 'Export file' }).click()]);
+  check('and exporting again answers again', (await fileNote.getAttribute('data-kind')) === 'downloaded' && (await fileNote.getAttribute('data-count')) === '2' && (await again.suggestedFilename()) === 'decisions.json');
+  await again.cancel();
   const importOut = run('import.mjs', ['--root', root]);
   doc = await disk();
   const fileRef = doc.items[others[6]].references[0];

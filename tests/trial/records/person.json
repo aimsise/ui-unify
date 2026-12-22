@@ -1,0 +1,19 @@
+{
+  "finishedAt": "2026-12-20",
+  "version": "0.1.0",
+  "pages": "99aa51e18bb8f16b",
+  "project": {
+    "git": "https://github.com/StartBootstrap/startbootstrap-sb-admin-2.git",
+    "commit": "f0309881ef82794a1bd6257cd321801bc38a0f3d"
+  },
+  "entries": 158,
+  "sorting": {
+    "adopt": 95,
+    "exception": 19,
+    "adjust": 4,
+    "merge": 40
+  },
+  "direction": "keep",
+  "minutes": 33,
+  "note": "Got through all 158 entries. Two things got in the way. Pressing \"Save now\" in the top bar changes nothing on the page: it should say that the choices were saved, where, and under which name. For the overall direction, the page does not say clearly how each of the two choices changes what the user does afterwards."
+}

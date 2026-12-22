@@ -9,6 +9,14 @@
   "scripts": {
     "test": "node --test tests/unit.test.mjs",
     "test:e2e": "node tests/e2e.mjs",
+    "test:spa": "node tests/spa.mjs",
+    "test:scale": "node tests/scale.mjs",
+    "test:browser": "node tests/e2e.mjs && node tests/spa.mjs && node tests/scale.mjs",
+    "test:real": "node tests/real.mjs",
+    "trial:prepare": "node tests/trial/prepare.mjs",
+    "trial:check": "node tests/trial/check.mjs",
+    "trial:person": "node tests/trial/person.mjs",
+    "trial:records": "node tests/trial/check.mjs --records",
     "demo": "node tests/demo.mjs"
   }
 }

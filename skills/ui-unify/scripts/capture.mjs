@@ -4,21 +4,25 @@
 //   scan     visit every screen in config.json, count the values in use and group look-alike elements
 //   shoot    take the pictures for each inventory item and record how it looks
 //   pages    take one full-page picture per screen, for before/after comparison
+//   peek     look at one of the review pages the way the user will
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { similarColors } from './lib/color.mjs';
-import { exists, fail, nowIso, parseArgs, readJson, resolveRoot, shortHash, staysInDocument, toPosix, writeJson } from './lib/common.mjs';
+import { checkFormat, exists, fail, nowIso, parseArgs, placeOf, readJson, resolveRoot, shortHash, staysInDocument, toPosix, writeJson } from './lib/common.mjs';
 import { resetDecisions } from './lib/docs.mjs';
 import { installPageLib } from './lib/page-scan.mjs';
 
-const HELP = `Usage: node capture.mjs <install|scan|shoot|pages> [options]
+const HELP = `Usage: node capture.mjs <install|scan|shoot|pages|peek> [options]
 
-  install                 install the browser automation library into <root>/tools
+  install                 install the browser automation library into <root>/tools, and check that the browser starts
+    --with-deps           Linux: also install the system libraries the browser needs (asks for administrator rights)
   scan                    visit the screens in config.json and write scan.json
     --only <ids>          comma-separated screen IDs
     --no-thumbs           skip the small picture of each group
+    --out <name>          write to <root>/<name> instead of scan.json and leave the scan and its pictures as they are
+                          (for the comparison of stage 8: --out scan-after.json)
   shoot                   take pictures for the items in the inventory
     --inventory <file>    default: <root>/inventory.json
     --only <ids>          comma-separated item IDs
@@ -26,6 +30,13 @@ const HELP = `Usage: node capture.mjs <install|scan|shoot|pages> [options]
                           (after the screen's steps; "scope" narrows the scan only, the picture is always the whole page)
     --only <ids>          comma-separated screen IDs (default: all)
     --tag <word>          for example "before" or "after" (default: "now")
+    --slices              also save the page one window at a time (<screen>-<tag>-part01.png ...), for reading a long page
+    --same-as <tag>       say for each screen whether the new picture is identical to the one with that tag
+  peek                    open a review page as the user will see it, and save a picture: screenshots/pages/peek-<page>.png
+                          (needs the local server; reports what the page shows and any error in the browser console)
+    --page <name>         review (default) or proposals
+    --at <id>             scroll to this card or proposal first
+    --full                picture of the whole page instead of the first window
 
 Common options:
   --root <dir>            workspace folder (default: .local/ui-unify)
@@ -39,6 +50,7 @@ if (args.help || !command) {
   process.exit(args.help ? 0 : 1);
 }
 const root = resolveRoot(args);
+await checkFormat(root);
 const SHOT = { animations: 'disabled', caret: 'hide' };
 
 const firstLine = (text) => String(text).split('\n')[0].slice(0, 200);
@@ -79,19 +91,66 @@ async function install(config) {
   const windows = process.platform === 'win32';
   await run(windows ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', CAPTURE_LIBRARY], { cwd: tools, shell: windows });
   const version = (await readJson(path.join(tools, 'node_modules', 'playwright', 'package.json'), {})).version || 'unknown version';
-  if (config.capture?.channel) {
-    process.stdout.write(`Capture tool ready (library ${version}). Using the installed browser "${config.capture.channel}"; nothing was downloaded.\n`);
-    return;
-  }
   const cli = path.join(tools, 'node_modules', 'playwright', 'cli.js');
-  // The download step prints its progress, and nothing when the browser is already in the machine's shared cache.
-  let downloaded;
-  try {
-    downloaded = await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools });
-  } catch {
-    downloaded = await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools });
+  if (args['with-deps']) {
+    // Linux only: the system libraries the browser needs. Asks for administrator rights by itself.
+    await run(process.execPath, [cli, 'install-deps', 'chromium'], { cwd: tools });
   }
-  process.stdout.write(`Capture tool ready (library ${version}). ${downloaded ? 'A browser was downloaded just now.' : 'The browser was already on this machine; nothing was downloaded.'}\n`);
+  let how;
+  if (config.capture?.channel) {
+    how = `Using the installed browser "${config.capture.channel}"; nothing was downloaded.`;
+  } else {
+    // The download step prints its progress, and nothing when the browser is already in the machine's shared cache.
+    // That cache belongs to every project on the machine: the step may add to it, and must not remove the
+    // browsers it holds for other versions of the library, which it would do by default.
+    const env = { ...process.env, PLAYWRIGHT_SKIP_BROWSER_GC: '1' };
+    let downloaded;
+    try {
+      downloaded = await run(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: tools, env });
+    } catch {
+      downloaded = await run(process.execPath, [cli, 'install', 'chromium'], { cwd: tools, env });
+    }
+    how = downloaded ? 'A browser was downloaded just now.' : 'The browser was already on this machine; nothing was downloaded.';
+  }
+  // "Ready" has to mean that it starts: a browser can be downloaded and still lack what it needs to run.
+  await (await launchBrowser(config)).close();
+  process.stdout.write(`Capture tool ready (library ${version}). ${how}\n`);
+}
+
+/** Starts the browser. When it will not start, says what usually helps instead of passing on a bare error. */
+async function launchBrowser(config) {
+  const { chromium } = loadPlaywright();
+  const channel = config.capture?.channel || undefined;
+  try {
+    return await chromium.launch({ headless: !args.headed, channel });
+  } catch (err) {
+    const text = String(err.message || err);
+    const detail = [
+      ...new Set(
+        text
+          .split('\n')
+          .map((line) => line.replace(/^[\s-]*(\[pid=\d+\])?(\[err\])?\s*/, '').trim())
+          .filter((line) => /shared librar|missing dependenc|cannot open shared object|doesn't exist|is not found at/i.test(line)),
+      ),
+    ].slice(0, 3);
+    const cli = path.join(root, 'tools', 'node_modules', 'playwright', 'cli.js');
+    const lines = [`The browser did not start: ${firstLine(text)}`, ...detail.map((line) => `  ${line}`)];
+    if (channel) {
+      lines.push(`config.json asks for the installed browser "${channel}". Check that it is installed, or clear capture.channel and run "capture.mjs install" to download one.`);
+    } else if (/Executable doesn't exist/i.test(text)) {
+      lines.push('The browser has not been downloaded yet. After the user agrees, run: node capture.mjs install --root <workspace>');
+    } else if (process.platform === 'linux') {
+      lines.push(
+        'On Linux this usually means that system libraries the browser needs are missing. Two ways out, both for the user to decide:',
+        '  - install the libraries (needs administrator rights): node capture.mjs install --with-deps --root <workspace>',
+        `    (the same as: node ${cli} install-deps chromium)`,
+        '  - or use a browser that is already installed: set capture.channel in config.json, for example to "chrome"',
+      );
+    } else {
+      lines.push('Run "capture.mjs install" again. If it still does not start, set capture.channel in config.json to a browser that is already installed, for example "chrome" or "msedge".');
+    }
+    return fail(lines.join('\n'));
+  }
 }
 
 function loadPlaywright() {
@@ -153,17 +212,26 @@ async function settle(page, config) {
   await page.mouse.move(0, 0);
 }
 
-const pathnameOf = (url, base) => {
+/**
+ * The app has to answer before a browser is started. Without this check a scan of an app that
+ * is not running reports every screen as missed, which reads like a result.
+ */
+async function appAnswers(config) {
   try {
-    return new URL(url, base).pathname.replace(/\/+$/, '') || '/';
-  } catch {
-    return null;
+    await fetch(config.app.baseUrl, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+  } catch (err) {
+    const code = err?.cause?.code || err?.cause?.errors?.[0]?.code || err?.name || '';
+    // Only a connection that is refused or cannot be found means "not running". A slow answer
+    // (a development server compiling on its first request) is left to the browser, which waits longer.
+    if (!['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH'].includes(code)) return;
+    const how = config.app.startCommand ? ` config.json says it is started with: ${config.app.startCommand}` : '';
+    fail(`The app does not answer at ${config.app.baseUrl} (${code}). Start it and run this again.${how}\nNothing was changed.`);
   }
-};
+}
 
 async function openBrowser(config) {
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: !args.headed, channel: config.capture.channel || undefined });
+  await appAnswers(config);
+  const browser = await launchBrowser(config);
   const contextOptions = {
     baseURL: config.app.baseUrl,
     viewport: config.capture.viewport,
@@ -173,6 +241,7 @@ async function openBrowser(config) {
     colorScheme: config.capture.colorScheme || 'light',
   };
   const context = await browser.newContext(contextOptions);
+  const pages = {};
   if (config.auth) {
     const page = await context.newPage();
     try {
@@ -181,9 +250,9 @@ async function openBrowser(config) {
       if (config.auth.successSelector) {
         await page.locator(config.auth.successSelector).first().waitFor({ state: 'visible', timeout: 15000 });
       } else {
-        const loginPath = pathnameOf(config.auth.loginUrl, config.app.baseUrl);
+        const loginPath = placeOf(config.auth.loginUrl, config.app.baseUrl);
         await page
-          .waitForURL((url) => pathnameOf(url.href, config.app.baseUrl) !== loginPath, { timeout: 15000 })
+          .waitForURL((url) => placeOf(url.href, config.app.baseUrl) !== loginPath, { timeout: 15000 })
           .catch(() => {
             throw new Error('still on the login page after the login steps; check the account and the environment variables');
           });
@@ -192,7 +261,9 @@ async function openBrowser(config) {
       await browser.close();
       fail(`Login failed: ${firstLine(err.message)}`);
     }
-    await page.close();
+    // The screens are visited in the tab that signed in. An app that keeps its session in the
+    // tab (session storage) instead of a cookie would be signed out again in any other tab.
+    pages.main = page;
   }
   if (config.capture.blockNonGet) {
     // Extra guard for apps where a stray click could change data.
@@ -202,7 +273,6 @@ async function openBrowser(config) {
   }
   // Screens marked "signedOut" (the login page itself, public pages) get a browser
   // session that never logged in; a signed-in session is usually redirected away.
-  const pages = {};
   const pageFor = async (screen) => {
     const kind = screen.signedOut && config.auth ? 'signedOut' : 'main';
     if (!pages[kind]) {
@@ -230,9 +300,9 @@ async function visit(page, screen, config) {
   const status = response ? response.status() : 0;
   if (status >= 400) return { ok: false, reason: `HTTP ${status}`, httpStatus: status };
   if (config.auth) {
-    const loginPath = pathnameOf(config.auth.loginUrl, config.app.baseUrl);
-    const here = pathnameOf(page.url(), config.app.baseUrl);
-    if (here === loginPath && pathnameOf(screen.url, config.app.baseUrl) !== loginPath) {
+    const loginPath = placeOf(config.auth.loginUrl, config.app.baseUrl);
+    const here = placeOf(page.url(), config.app.baseUrl);
+    if (here === loginPath && placeOf(screen.url, config.app.baseUrl) !== loginPath) {
       return { ok: false, reason: 'redirected to the login page' };
     }
   }
@@ -244,8 +314,8 @@ async function visit(page, screen, config) {
     return { ok: false, reason: `a step failed: ${firstLine(err.message)}` };
   }
   await page.evaluate(installPageLib);
-  const wanted = pathnameOf(screen.url, config.app.baseUrl);
-  const landed = pathnameOf(page.url(), config.app.baseUrl);
+  const wanted = placeOf(screen.url, config.app.baseUrl);
+  const landed = placeOf(page.url(), config.app.baseUrl);
   return { ok: true, httpStatus: status, redirectedTo: !screen.steps?.length && wanted !== landed ? landed : null };
 }
 
@@ -428,8 +498,14 @@ async function scan(config) {
   const screens = config.screens.filter((s) => !only || only.includes(s.id));
   if (!screens.length) fail('config.json lists no screens to visit. Add them under "screens".');
   const { browser, pageFor } = await openBrowser(config);
+  // A scan "on the side" (--out scan-after.json) is for comparing: it leaves scan.json, the pictures
+  // of the screens and the thumbnails alone, because the inventory and the review page rest on those.
+  const side = typeof args.out === 'string' ? path.basename(args.out).replace(/\.json$/i, '').replace(/[^A-Za-z0-9-]/g, '') || 'side' : null;
+  if (side === 'scan') fail('--out needs another name than scan.json, for example scan-after.json.');
+  const screensFolder = side ? path.join('screenshots', side) : path.join('screenshots', 'screens');
+  const outFile = path.join(root, side ? `${side}.json` : 'scan.json');
   const shotsDir = path.join(root, 'screenshots');
-  await fs.mkdir(path.join(shotsDir, 'screens'), { recursive: true });
+  await fs.mkdir(path.join(root, screensFolder), { recursive: true });
   await fs.mkdir(path.join(shotsDir, 'scan'), { recursive: true });
 
   const tokenGroups = { color: new Map(), fontSize: new Map(), fontFamily: new Map(), spacing: new Map(), radius: new Map(), shadow: new Map() };
@@ -445,7 +521,7 @@ async function scan(config) {
       process.stdout.write(`  missed  ${screen.id}: ${visited.reason}\n`);
       continue;
     }
-    const shot = path.join('screenshots', 'screens', `${screen.id}.png`);
+    const shot = path.join(screensFolder, `${screen.id}.png`);
     await fs.writeFile(path.join(root, shot), await page.screenshot({ ...SHOT, scale: 'css', fullPage: true, type: 'png' }));
     const result = await page.evaluate((scope) => window.__uiu.scan(scope), screen.scope || null);
     if (result.error) {
@@ -513,7 +589,7 @@ async function scan(config) {
         if (cluster.samples.length < 4) cluster.samples.push({ screen: screen.id, ...sample });
       }
       cluster.samples.length = Math.min(cluster.samples.length, 4);
-      if ((isNew || promote) && !args['no-thumbs']) {
+      if ((isNew || promote) && !args['no-thumbs'] && !side) {
         const locator = page.locator(found.samples[0].selector).first();
         try {
           await center(locator);
@@ -571,6 +647,10 @@ async function scan(config) {
   }
 
   const missed = screenResults.filter((s) => s.status === 'missed').map((s) => ({ id: s.id, url: s.url, reason: s.reason }));
+  if (missed.length === screenResults.length) {
+    // Nothing to learn from this run, and the last good scan is worth more than an empty one.
+    fail(`No screen could be captured, so ${path.basename(outFile)} was left as it was.\n${missed.slice(0, 5).map((m) => `  ${m.id}: ${m.reason}`).join('\n')}`);
+  }
   const output = {
     version: 1,
     generatedAt: nowIso(),
@@ -585,12 +665,12 @@ async function scan(config) {
       'Values used only on hover or focus, in pseudo-elements (::before, ::backdrop, ...) or in SVG shapes are not counted. Find them in the code when the old values are mapped to the new ones.',
     ],
   };
-  await writeJson(path.join(root, 'scan.json'), output);
+  await writeJson(outFile, output);
   process.stdout.write(
     `\nScreens: ${output.coverage.screensCaptured}/${output.coverage.screensTotal} captured` +
       `\nValues: ${tokens.color.length} colors, ${tokenGroups.fontSize.size} font sizes, ${tokens.spacing.length} spacings, ` +
       `${tokens.radius.length} radii, ${tokens.shadow.length} shadows` +
-      `\nGroups of look-alike elements: ${clusterList.length}\nWrote ${path.join(root, 'scan.json')}\n`,
+      `\nGroups of look-alike elements: ${clusterList.length}\nWrote ${outFile}\n`,
   );
 }
 
@@ -735,10 +815,76 @@ async function pages(config) {
       continue;
     }
     const file = path.join('screenshots', 'pages', `${screen.id}-${tag}.png`);
-    await fs.writeFile(path.join(root, file), await page.screenshot({ ...SHOT, scale: 'css', fullPage: true, type: 'png' }));
-    process.stdout.write(`  ok      ${toPosix(file)}\n`);
+    const picture = await page.screenshot({ ...SHOT, scale: 'css', fullPage: true, type: 'png' });
+    await fs.writeFile(path.join(root, file), picture);
+    let note = '';
+    if (typeof args['same-as'] === 'string') {
+      // Byte for byte: "same" is certain, "differs" means look at both (it can be a single pixel).
+      const other = path.join(dir, `${screen.id}-${args['same-as'].toLowerCase().replace(/[^a-z0-9-]/g, '')}.png`);
+      const earlier = await fs.readFile(other).catch(() => null);
+      note = earlier === null ? `  (no picture tagged "${args['same-as']}" to compare with)` : earlier.equals(picture) ? `  (same as "${args['same-as']}")` : `  (DIFFERS from "${args['same-as']}")`;
+    }
+    process.stdout.write(`  ok      ${toPosix(file)}${note}\n`);
+    if (args.slices) {
+      // A long page as one picture is hard to read: the same page again, one window at a time.
+      const { width, height } = config.capture.viewport;
+      const total = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0));
+      const count = Math.min(30, Math.ceil(total / height));
+      for (let i = 0; i < count; i++) {
+        const part = path.join('screenshots', 'pages', `${screen.id}-${tag}-part${String(i + 1).padStart(2, '0')}.png`);
+        const clip = { x: 0, y: i * height, width, height: Math.min(height, total - i * height) };
+        await fs.writeFile(path.join(root, part), await page.screenshot({ ...SHOT, scale: 'css', fullPage: true, clip, type: 'png' }));
+      }
+      process.stdout.write(`          and ${count} part(s), one window each: ${toPosix(path.join('screenshots', 'pages', `${screen.id}-${tag}-part01.png`))} ...\n`);
+    }
   }
   await browser.close();
+}
+
+// ---- peek -------------------------------------------------------------------------
+
+/** Opens a review page through the running server, the way the user will, and saves what it shows. Changes nothing. */
+async function peek(config) {
+  const which = args.page === 'proposals' ? 'proposals' : 'review';
+  const info = await readJson(path.join(root, 'tools', 'server.json'), null);
+  if (!info?.[which]) fail('The local server is not running. Start serve.mjs first: peek looks at the page it serves.');
+  const browser = await launchBrowser(config);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: config.language || undefined });
+  const page = await context.newPage();
+  // A fault in the page itself, and what the browser complains about (often a mock-up that asks
+  // for a font or a picture from the network, which the page does not let through).
+  const faults = [];
+  const complaints = [];
+  page.on('pageerror', (err) => faults.push(firstLine(err.message)));
+  page.on('console', (message) => message.type() === 'error' && complaints.push(firstLine(message.text())));
+  try {
+    await page.goto(info[which], { timeout: 20000 });
+    await page.locator('.status[data-status]').first().waitFor({ timeout: 20000 });
+  } catch (err) {
+    await browser.close();
+    fail(`The ${which} page did not open: ${firstLine(err.message)}`);
+  }
+  let found = true;
+  if (typeof args.at === 'string') {
+    const target = page.locator(`[id="${which === 'review' ? 'c' : 'p'}-${args.at.replace(/"/g, '')}"]`);
+    found = (await target.count()) > 0;
+    if (found) await target.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  }
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  const count = await page.locator(which === 'review' ? '.card' : 'section.item').count();
+  const broken = await page.locator('img').evaluateAll((images) => images.filter((img) => img.complete && img.naturalWidth === 0 && img.getBoundingClientRect().width > 0).length);
+  const file = path.join('screenshots', 'pages', `peek-${which}.png`);
+  await fs.mkdir(path.join(root, 'screenshots', 'pages'), { recursive: true });
+  await fs.writeFile(path.join(root, file), await page.screenshot({ ...SHOT, fullPage: Boolean(args.full), type: 'png' }));
+  await browser.close();
+  process.stdout.write(
+    `The ${which} page: ${count} ${which === 'review' ? 'cards' : 'items'}, ${broken} picture(s) that did not load, ${faults.length} script error(s), ${complaints.length} complaint(s) in the browser console\n` +
+      `${found ? '' : `  nothing on the page has the ID ${args.at}\n`}  picture: ${toPosix(file)}\n` +
+      faults.slice(0, 10).map((e) => `  script error: ${e}\n`).join('') +
+      [...new Set(complaints)].slice(0, 10).map((e) => `  console: ${e}\n`).join(''),
+  );
+  if (faults.length || !found) process.exit(1);
 }
 
 // ---- main ------------------------------------------------------------------------
@@ -749,6 +895,7 @@ try {
   else if (command === 'scan') await scan(config);
   else if (command === 'shoot') await shoot(config);
   else if (command === 'pages') await pages(config);
+  else if (command === 'peek') await peek(config);
   else fail(`Unknown command "${command}".\n\n${HELP}`);
 } catch (err) {
   fail(firstLine(err.message));

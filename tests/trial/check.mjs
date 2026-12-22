@@ -68,7 +68,14 @@ async function judge(T, record) {
   const guard = guardCommand ? spawnSync(guardCommand, { cwd: project, shell: true, encoding: 'utf8', timeout: 120000 }) : null;
   check('the check for hard-coded values passes on the finished project', guard?.status === 0, guardCommand ? `${guardCommand}\n${`${guard.stdout}${guard.stderr}`.trim().split('\n').slice(-4).join('\n')}` : 'notes/guard-command.txt is missing');
 
-  const tokensCss = git(['ls-files']).split('\n').find((file) => /tokens[^/]*\.css$/i.test(file));
+  // The custom properties are in a file named for them, or else in the style sheet that defines the most of them.
+  const sheets = git(['ls-files']).split('\n').filter((file) => /\.css$/i.test(file) && !/\.min\.css$/i.test(file));
+  const defined = async (file) => ((await fs.readFile(path.join(project, file), 'utf8').catch(() => '')).match(/(?:^|[;{\s])--[\w-]+\s*:/g) || []).length;
+  let tokensCss = sheets.find((file) => /tokens[^/]*\.css$/i.test(file));
+  if (!tokensCss) {
+    const ranked = (await Promise.all(sheets.map(async (file) => [file, await defined(file)]))).filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]);
+    tokensCss = ranked[0]?.[0];
+  }
   const compared = node('design.mjs', ['compare', ...(tokensCss ? ['--css', tokensCss] : [])]);
   const rows = {};
   let last = '';

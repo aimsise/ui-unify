@@ -27,7 +27,7 @@
   --revert: var(--merge);
   --on-tone: #ffffff;
   --rail: 220px;
-  --bar: 64px;
+  --bar: 88px; /* the height of the top bar; the page script keeps it at the real height */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -79,7 +79,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-.bar-row { display: flex; align-items: center; gap: 24px; min-height: var(--bar); padding: 8px 20px; flex-wrap: wrap; }
+.bar-row { display: flex; align-items: center; gap: 6px 24px; min-height: 64px; padding: 8px 20px; flex-wrap: wrap; }
 .bar-title { min-width: 180px; }
 .coverage { color: var(--ink-soft); font-size: 12.5px; display: flex; gap: 8px; flex-wrap: wrap; }
 .coverage-missed { position: relative; }
@@ -103,10 +103,29 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tone-revert { --tone: var(--revert); }
 .tone-none { --tone: transparent; }
 
-.status { display: flex; align-items: center; gap: 8px; }
-.status-text { font-size: 12.5px; color: var(--ink-soft); max-width: 300px; }
+.status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; width: 460px; max-width: 100%; min-width: 0; }
+/* The state sits beside the buttons, and the line under them has a width of its own and room for
+   two lines (three in a narrow window), so nothing on the page moves whatever is said there. */
+.status-text { flex: 1 1 120px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }
+.status-note { flex: 1 0 100%; min-width: 0; min-height: 2.9em; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.status-note > span { display: block; border-radius: 3px; }
+@media (max-width: 520px) {
+  .status-note { min-height: 4.35em; }
+}
+/* An answer to a press: darker than the standing line, and marked for a moment. The mark never touches the color of the text. */
+.status-note > .is-fresh { color: var(--ink); animation: status-fresh 2.4s ease-out; }
+.status-note[data-kind="failed"] > span { font-weight: 600; }
+@keyframes status-fresh {
+  from { background: var(--sunken); box-shadow: 0 0 0 2px var(--sunken), 0 0 0 4px var(--ink); }
+  to { background: transparent; box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent; }
+}
+/* Nothing fades for people who asked for less motion: the mark stands still, then goes. */
+@media (prefers-reduced-motion: reduce) {
+  .status-note > .is-fresh { animation-timing-function: step-end; }
+}
 .status[data-status="offline"] .status-text,
 .status[data-status="signedout"] .status-text {
+  flex-basis: 100%;
   color: var(--warn-ink); background: var(--warn-bg); padding: 4px 8px; border-radius: 4px; font-weight: 600;
 }
 .status[data-status="pending"] .status-text::before,
@@ -169,12 +188,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .problem { color: var(--reject_all); font-size: 12.5px; font-weight: 600; }
 .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .pick {
-  display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; padding: 12px;
+  display: grid; grid-template-columns: auto 1fr; align-content: start; column-gap: 8px; row-gap: 2px; padding: 12px;
   border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer;
 }
 .pick.is-on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .pick-title { font-weight: 650; }
 .pick-text { grid-column: 2; color: var(--ink-soft); font-size: 13px; }
+.pick-next { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.pick-line { display: grid; gap: 1px; }
+.pick-lead { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
 .tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .filter { display: flex; gap: 6px; flex-wrap: wrap; }
 .search { width: 220px; }

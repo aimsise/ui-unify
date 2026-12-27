@@ -275,11 +275,14 @@
       mode: 'file',
       status: 'file',
       conflicts: {},
-      savedAt: null,
+      savedAt: null, // when this page last wrote the file through the server
+      exportedAt: null, // when the file was last downloaded from this page
+      file: `${name}.json`,
     };
     let base = null;
     let etag = null;
     let saving = false;
+    let running = null; // the save on its way, so that a second request waits for it instead of being dropped
     let timer = null;
     let draftTimer = null;
     let firstMeta = null;
@@ -297,7 +300,7 @@
     };
     const persist = () => {
       clearTimeout(draftTimer);
-      draftTimer = setTimeout(() => store.set(name, { doc: api.doc, base, dirty: isDirty(), embedded: embeddedDoc }), 150);
+      draftTimer = setTimeout(() => store.set(name, { doc: api.doc, base, dirty: isDirty(), embedded: embeddedDoc, exportedAt: api.exportedAt ? api.exportedAt.getTime() : null }), 150);
     };
 
     function pendingImages(node, hint, out) {
@@ -332,14 +335,18 @@
       onRemote(merged);
     }
 
-    async function save(attempt = 0) {
-      if (api.mode !== 'server' || saving) return;
+    /**
+     * Write the document to the file. Resolves to what came of it: 'written', 'clean' (nothing
+     * to write), 'pending' (the file kept changing; another try is on its way), 'offline' or 'signedout'.
+     */
+    async function write(attempt) {
       if (!isDirty()) {
         setStatus('saved');
-        return;
+        return 'clean';
       }
       saving = true;
       let retry = false;
+      let outcome = 'pending';
       setStatus('saving');
       try {
         for (const { ref, item } of pendingImages(api.doc, 'note', [])) {
@@ -360,6 +367,7 @@
           setStatus('pending');
         } else if (response.status === 401) {
           setStatus('signedout');
+          outcome = 'signedout';
         } else if (!response.ok) {
           throw new Error(`save failed: ${response.status}`);
         } else {
@@ -371,16 +379,55 @@
           api.savedAt = new Date();
           persist();
           setStatus(isDirty() ? 'pending' : 'saved');
+          outcome = 'written';
         }
       } catch {
         setStatus('offline');
         clearTimeout(timer);
         timer = setTimeout(() => save(), 5000);
+        outcome = 'offline';
       } finally {
         saving = false;
       }
-      if (retry) return save(attempt + 1);
+      if (retry) return write(attempt + 1);
       if (api.status === 'pending') schedule();
+      return outcome;
+    }
+
+    function save() {
+      if (api.mode !== 'server') return Promise.resolve('none');
+      if (!running) {
+        running = write(0).finally(() => {
+          running = null;
+        });
+      }
+      return running;
+    }
+
+    /**
+     * Nothing here waits to be written. Before saying so to someone who asked, look at the file:
+     * it may have changed elsewhere, the server may be gone, or nothing may have been written yet.
+     */
+    async function confirm() {
+      try {
+        const response = await fetch('api/meta', { cache: 'no-store' });
+        if (response.status === 401) {
+          setStatus('signedout');
+          return 'signedout';
+        }
+        if (!response.ok) throw new Error(`no answer: ${response.status}`);
+        const meta = await response.json();
+        if (meta.docs[name] !== etag) {
+          const current = await (await fetch(`api/doc/${name}`, { cache: 'no-store' })).json();
+          applyRemote(current.doc, current.etag);
+          if (isDirty()) return save();
+        }
+        if (api.status !== 'saved') setStatus('saved');
+        return etag === '"none"' ? 'empty' : 'clean';
+      } catch {
+        setStatus('offline');
+        return 'offline';
+      }
     }
 
     function schedule() {
@@ -453,6 +500,7 @@
           // Same page as last time: carry on where the user left off.
           api.doc = draft.doc;
           base = draft.base || base;
+          if (draft.exportedAt) api.exportedAt = new Date(draft.exportedAt);
         } else if (draft) {
           // The page was rebuilt with newer data: keep what the user changed since, take the rest from the page.
           const merged = merge3(draft.base || draft.embedded || embedded, draft.doc, embedded, mapKeys);
@@ -471,10 +519,31 @@
       if (api.mode === 'server') {
         setStatus('pending');
         schedule();
+      } else if (api.exportedAt) {
+        // Nothing is written from here, but what the page says about the last export may no longer hold.
+        // Looked at a moment after the last key: comparing a document with pictures inside is not free.
+        clearTimeout(timer);
+        timer = setTimeout(() => setStatus(api.status), 200);
       }
     };
 
-    api.saveNow = () => save();
+    /**
+     * The user asked for a save. Always resolves to an answer for them:
+     * 'written', 'clean' (the file already has everything), 'empty' (nothing has been entered,
+     * so there is no file yet), 'pending', 'offline', 'signedout', or 'none' without the server.
+     */
+    api.saveNow = async function () {
+      if (api.mode !== 'server') return 'none';
+      clearTimeout(timer);
+      // A save that is already on its way counts for this request too.
+      const before = running ? await running : null;
+      const now = await save();
+      if (now !== 'clean') return now;
+      return before === 'written' ? 'written' : confirm();
+    };
+
+    /** Whether something was changed since the last save (or, without the server, since the last export). */
+    api.dirty = () => isDirty();
 
     /** Add a picture: uploaded at once when the server is there, kept in the browser otherwise. */
     api.addImage = async function (file, item) {
@@ -510,6 +579,7 @@
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      api.exportedAt = new Date();
       if (api.mode !== 'server') {
         // What was exported becomes the starting point for the next merge.
         base = clone(api.doc);
@@ -646,9 +716,109 @@
     signedout: 'status.signedout',
   };
 
+  /** A time of day as people read it off a clock, the same in every language: 17:15:02. Another day gets its date. */
+  function clock(date) {
+    const lang = document.documentElement.lang || undefined;
+    const time = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
+    const today = new Date().toDateString() === date.toDateString();
+    try {
+      return new Intl.DateTimeFormat(lang, today ? time : { ...time, year: 'numeric', month: 'short', day: 'numeric' }).format(date);
+    } catch {
+      return date.toTimeString().slice(0, 8);
+    }
+  }
+
+  /**
+   * The state of saving, in words, next to the buttons that save.
+   *   .status-text      what is true right now (saved, unsaved changes, not saved and why)
+   *   .status-note      where it goes, by name, and when it last went there. Pressing "Save now" or
+   *                     "Export file" always writes a fresh line here, also when nothing had changed:
+   *                     data-count goes up by one per press and data-kind says what the line is about.
+   *   .status-announce  the same answer for a screen reader, spoken once per press and for a save that failed.
+   *                     Saving as you go is not announced: it would interrupt after every choice.
+   */
   function statusWidget(sync, exportHelp) {
+    const file = sync.file;
     const text = h('span', { class: 'status-text' });
-    const saveButton = h('button', { type: 'button', class: 'btn', text: t('save'), on: { click: () => sync.saveNow() } });
+    const note = h('span', { class: 'status-note', dataset: { kind: 'none', count: '0' } });
+    const announce = h('span', { class: 'status-announce visually-hidden', role: 'status', 'aria-live': 'polite' });
+    let pressed = null; // what the last press came to: { kind, text, over }, shown until over(status) says it no longer holds
+    let count = 0;
+    let started = false;
+    let failing = null; // the failure the page is in ('offline' or 'signedout') until a save works again
+    let speaking = null;
+    const FAILED = ['offline', 'signedout'];
+
+    const say = (words) => {
+      // Emptied first and filled a moment later, so that the same words are spoken again.
+      clearTimeout(speaking);
+      announce.textContent = '';
+      speaking = setTimeout(() => {
+        announce.textContent = words;
+      }, 60);
+    };
+    const hush = () => {
+      clearTimeout(speaking);
+      announce.textContent = '';
+    };
+
+    /** What the line under the state says when nobody has just pressed a button. */
+    const standing = () => {
+      if (sync.mode === 'server') {
+        if (sync.savedAt) return { kind: 'last', text: t('save.last', { time: clock(sync.savedAt), file }) };
+        // Without a save in this page there is no time to name, and during a failure no promise to make.
+        return failing ? { kind: 'none', text: '' } : { kind: 'where', text: t('save.where', { file }) };
+      }
+      if (!sync.exportedAt) return { kind: 'none', text: '' };
+      return sync.dirty()
+        ? { kind: 'changed', text: t('export.changed', { time: clock(sync.exportedAt) }) }
+        : { kind: 'downloaded', text: t('export.done', { time: clock(sync.exportedAt), file }) };
+    };
+    const draw = (fresh) => {
+      const line = pressed || standing();
+      if (fresh) count += 1;
+      else if (note.dataset.kind === line.kind && note.textContent === line.text) return;
+      // The line moved on by itself: what was spoken about the old one is no longer true.
+      else hush();
+      note.dataset.kind = line.kind;
+      note.dataset.count = String(count);
+      // A new element each time: that is what starts the highlight again.
+      put(note, line.text ? h('span', { class: fresh ? 'is-fresh' : null, text: line.text }) : null);
+    };
+    // How long an answer holds. While saving fails the page tries again every few seconds, and the state
+    // goes round with it: none of that may wipe the answer off the page or repeat it to a screen reader.
+    const OVER = {
+      saved: (status) => status !== 'saved',
+      same: (status) => status !== 'saved',
+      empty: (status) => status !== 'saved',
+      retry: (status) => status === 'saved' || FAILED.includes(status),
+      failed: (status) => status === 'saved',
+      downloaded: (status) => status === 'pending', // something was changed after the download
+    };
+    const answer = (line, spoken) => {
+      pressed = line ? { ...line, over: OVER[line.kind] } : null;
+      draw(true);
+      say(spoken || note.textContent);
+    };
+
+    const saveButton = h('button', {
+      type: 'button',
+      class: 'btn',
+      text: t('save'),
+      on: {
+        click: async () => {
+          const outcome = await sync.saveNow();
+          const now = clock(new Date());
+          const failure = t(STATUS_TEXT[sync.status] || 'status.offline');
+          if (outcome === 'written') answer({ kind: 'saved', text: t('save.done', { time: clock(sync.savedAt), file }) });
+          else if (outcome === 'clean') answer({ kind: 'same', text: sync.savedAt ? t('save.same', { time: clock(sync.savedAt), file }) : t('save.same.open', { file }) });
+          else if (outcome === 'empty') answer({ kind: 'empty', text: t('save.empty', { file }) });
+          else if (outcome === 'pending') answer({ kind: 'retry', text: t('save.busy', { time: now }) });
+          // What to do about it stands right above, in the state; a screen reader gets both.
+          else if (outcome === 'offline' || outcome === 'signedout') answer({ kind: 'failed', text: t('save.tried', { time: now }) }, `${t('save.tried', { time: now })} ${failure}`);
+        },
+      },
+    });
     const exportButton = h('button', {
       type: 'button',
       class: 'btn',
@@ -657,16 +827,25 @@
       on: {
         click: () => {
           sync.exportFile();
-          toast(exportHelp, { timeout: 12000 });
+          // Without the server the line follows from the export itself; with it, it is an answer like any other.
+          answer(sync.mode === 'server' ? { kind: 'downloaded', text: t('export.done', { time: clock(sync.exportedAt), file }) } : null);
         },
       },
     });
-    const node = h('div', { class: 'status', dataset: { status: 'file' } }, text, saveButton, exportButton);
+    const node = h('div', { class: 'status', dataset: { status: 'file' } }, text, saveButton, exportButton, note, announce);
     const update = (status) => {
       node.dataset.status = status;
       text.textContent = t(STATUS_TEXT[status] || 'status.file');
       saveButton.hidden = sync.mode !== 'server';
       exportButton.classList.toggle('btn-primary', sync.mode !== 'server');
+      // A failure is spoken once, when it begins (or turns into the other kind), not on every try that follows.
+      const begins = FAILED.includes(status) && failing !== status;
+      if (FAILED.includes(status)) failing = status;
+      else if (status === 'saved' || status === 'file') failing = null;
+      if (pressed && pressed.over(status)) pressed = null;
+      draw(false);
+      if (begins && started) say(text.textContent);
+      started = true;
     };
     return { node, update };
   }
@@ -692,6 +871,12 @@
 
   function fatal(message) {
     put($('#main'), h('p', { class: 'boot', text: message }));
+  }
+
+  // The bar grows when what is in it wraps. What sticks below it, and where a jump within the page lands, follow its real height.
+  const topBar = $('#bar');
+  if (topBar && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${Math.ceil(topBar.getBoundingClientRect().height)}px`)).observe(topBar);
   }
 
   if (locale.$lang) document.documentElement.lang = locale.$lang;

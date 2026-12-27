@@ -70,17 +70,20 @@ These exist because the user is trusting you with their app and with decisions a
 - **Find everything yourself.** The user does not name parts for you. You list all kinds up front and they sort the result.
 - **Use the development environment and dummy data.** While capturing, never submit forms, delete things or trigger anything that changes data. Steps that open a dialog or a menu are fine.
 - **Secrets stay out of files and out of chat.** Log in with a test account whose password comes from an environment variable named in `config.json`.
+- **Unify at the source.** A style sheet the project owns is edited where it is, so that the old values go away. A second style sheet laid over it keeps every old value alive underneath: that is only for files the project does not own (a package, a copy from a CDN, generated output).
 - **Build on what exists.** Read any design notes, agent instruction files, tokens, shared parts and lint settings first. Extend them; show a diff and get approval before changing them. Bring in no new framework or library.
 - **Leave version control to the user.** Do not start replacing with uncommitted changes in the tree, and commit only when asked. Where there is no version control, keep a copy first with `snapshot.mjs --project-files`.
 - **Stop what you started, and only that.** When you hand over and the user needs only the review pages (they show stored pictures), stop an app you started for capturing, and say that you stopped it and how to start it again. Keep it running while the user is asked to look at the app itself (the catalog in stage 6). Stop it at the end. Leave every process you did not start alone.
 - **One undecided item does not block the rest.** Carry on with what is decided. The exception is anything global (color, type), which is settled first because everything else depends on it.
-- **Name no AI product in anything you write** for this work: files, comments, generated pages, commit messages. Write "the AI" or "the agent". The result has to stay usable with any agent. A line that the user's own tooling appends to commits is their setting: leave it, and mention it once so they can decide.
+- **Name no AI product in anything you write** for this work: files, comments, generated pages, commit messages. Write "the AI" or "the agent". The result has to stay usable with any agent. A line that tooling appends to commits (the user's, or your own runtime's) is a setting, not your wording: leave it, and mention it once so they can decide.
 
 ## Talking with the user
 
-- Use the user's language for questions, page text (`config.json` `language`) and design notes. File names, IDs and JSON keys stay in English.
+- Use the user's language for questions, the review pages (`config.json` `language`), your notes in the workspace and the design notes. File names, IDs and JSON keys stay in English. What becomes part of the project (code, comments, the text of the catalog page, the rule for agents) follows the language the project itself is written in.
 - Explain by what they will see and do ("open this link, pick one of five buttons under each picture"), not by how it works inside.
 - Ask in ordinary chat messages. Ask only what you cannot find out from the project.
+- Give every question your recommendation, and say what it leads to when that is not obvious (a file that stays as it is, a number that will move less). An answer such as "as you recommend" or "I leave it to you" takes the recommendation of each question it answers; a question that had none is asked again, by itself. Such an answer covers what you asked, not what comes later: every approval the stages ask for is still asked for.
+- A wish can reach further than the place it was said in. When a comment on one item or one screen asks for something that is shared (a token, a shared part, the frame every page uses), it cannot change in that one place only, and it is not yours to decide which they meant. Ask whether it should change everywhere, name what else it would touch, and say so when it goes against something they chose earlier. On yes, change it at the source and show again whatever they had already approved that now looks different.
 - Phrases like "I'm done sorting" or "continue" have no fixed wording. Go by meaning.
 - If you cannot see images, say so plainly and follow `references/fallbacks.md`. Do not guess at what a picture shows.
 
@@ -109,7 +112,10 @@ Run them from the project root as `node <this folder>/scripts/<name>.mjs`. Each 
 | `snapshot.mjs` | Keeps a numbered copy of the current files under `history/` |
 | `design.mjs draft` | Follows every merge to its end: what stays, what each kept thing stands in for, with counts; writes `design/worklist.json` |
 | `design.mjs map` | Writes `design/migration.json` from the token names you gave, and checks that no value or part is left out |
-| `capture.mjs pages` | Picture of the whole page per screen (after its steps), tagged for before/after comparison |
+| `design.mjs apply` | Lists the literals in a style sheet that the migration map covers, with the token for each; `--write` replaces them |
+| `design.mjs compare` | Two scans against each other in numbers (stage 8); `--changes` lists, value by value, what moved and whether the map explains it (stage 7) |
+| `capture.mjs pages` | Picture of the whole page per screen (after its steps), tagged for before/after comparison; `--slices` for a long page, `--same-as` to see what changed |
+| `capture.mjs peek` | Opens a review page as the user will see it and saves a picture, so you can check it before handing over |
 | `tokens-to-css.mjs` | Design tokens file to CSS custom properties; `--contrast` checks color pairs |
 
 The scripts are the standard way to get the same result every time. The method and the file formats are what matter: if a script cannot run here, produce the same files another way (see `references/fallbacks.md`).

@@ -35,7 +35,7 @@ If they paste a picture into the chat instead of the page, save it under `refere
 1. If the page was used without the server: `node <skill>/scripts/import.mjs`.
 2. `node <skill>/scripts/inventory.mjs captures`, to take in any pictures they supplied for parts without one.
 3. `node <skill>/scripts/snapshot.mjs --label review`.
-4. `node <skill>/scripts/status.mjs`.
+4. `node <skill>/scripts/status.mjs --next "Read the decisions and settle what contradicts."` It still said to wait for the user; a session that resumes here must not be told to wait again.
 
 Then read `decisions.json` in full: every note, every request, and **every reference picture** with its note. Open the image files (`status.mjs` lists the entries that have any). If you cannot see images, say so and follow `fallbacks.md`.
 
@@ -43,11 +43,11 @@ A taste in a note or a request that reaches beyond its own item ("lighter shadow
 
 ### Settle contradictions
 
-`status.mjs` lists them. Bring them to the user in plain words, all in one message, each with a proposed fix:
+`status.mjs` lists them. Bring them to the user in plain words, all in one message, each with a proposed fix. The fix it prints for a chain ("point it at ...") follows the merges mechanically; check that it makes sense for what the two things are, and propose a better target when it does not (a page background that would end up as the color of a divider):
 
-- merged into something that is itself merged, retired or an exception;
+- merged into something that is itself merged, retired or an exception. For a chain, point it at the entry that stays. For a target that is an exception there are two ways out: the target stays after all (it becomes "adopt"), or the merged entry is left alone as well (it becomes an exception). Recommend the first when the target is the more used of the two;
 - merge target that does not exist, or is a different kind of thing;
-- "adjust" with nothing said about what to change;
+- "adjust" with nothing said about what to change (when the user took your suggestion, its reason is in the note; a note that is still your wording is yours to follow);
 - "redesign" with no request and "leave it to the AI" not ticked;
 - "merge / retire" with neither a target nor a retirement (ask which was meant);
 - retired while still in use (what replaces it is asked in stage 5);

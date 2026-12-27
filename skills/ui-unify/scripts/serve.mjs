@@ -9,7 +9,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { ASSETS_DIR, exists, fail, isInside, nowIso, parseArgs, readJson, resolveRoot, sha256, writeFileAtomic, writeJson } from './lib/common.mjs';
+import { ASSETS_DIR, checkFormat, exists, fail, isInside, nowIso, parseArgs, readJson, resolveRoot, sha256, writeFileAtomic, writeJson } from './lib/common.mjs';
 import { DOCS, emptyDoc } from './lib/docs.mjs';
 import { PAGES, renderPage } from './lib/render.mjs';
 
@@ -32,6 +32,7 @@ if (args.help) {
   process.exit(0);
 }
 const root = resolveRoot(args);
+await checkFormat(root);
 if (!(await exists(root))) fail(`No workspace at ${root}. Run init.mjs first.`);
 
 /** True when the server described by an info file still answers. */

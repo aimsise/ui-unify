@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { contrastRatio, parseHex } from './lib/color.mjs';
 import { fail, parseArgs, readJson } from './lib/common.mjs';
+import { customPropertyName } from './lib/css.mjs';
 
 const HELP = `Usage: node tokens-to-css.mjs <design.tokens.json> [--out <file.css>] [--selector <css>] [--prefix <text>]
        node tokens-to-css.mjs <design.tokens.json> --contrast <text.token>:<background.token>[,...]
@@ -13,7 +14,8 @@ const HELP = `Usage: node tokens-to-css.mjs <design.tokens.json> [--out <file.cs
   --out        write here instead of printing
   --selector   where the properties are declared (default ":root")
   --prefix     put this before every name, e.g. "app" gives --app-color-brand-primary
-  --contrast   report the WCAG contrast ratio of token pairs instead of writing CSS
+  --contrast   report the WCAG contrast ratio of token pairs instead of printing CSS;
+               with --out the file is written first and the report follows
                (4.5 or more for text, 3 or more for large text and for the edges of controls)
 `;
 
@@ -24,16 +26,10 @@ if (args.help || !args._[0]) {
 }
 const source = path.resolve(args._[0]);
 const tree = await readJson(source);
-const prefix = typeof args.prefix === 'string' ? `${args.prefix}-` : '';
 const problems = [];
 
-const kebab = (text) =>
-  String(text)
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/[^A-Za-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase();
-const varName = (segments) => `--${prefix}${segments.filter((s) => s !== '$root').map(kebab).join('-')}`;
+// The naming rule lives in lib/css.mjs: design.mjs writes the same names into style sheets.
+const varName = (segments) => customPropertyName(segments, args.prefix);
 const isToken = (node) => node && typeof node === 'object' && !Array.isArray(node) && ('$value' in node || '$ref' in node);
 
 // ---- collect tokens ----------------------------------------------------------------
@@ -195,6 +191,8 @@ function fontFamily(value, where) {
   if (typeof r === 'string') return r;
   if (r) value = r.resolved;
   const generic = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong']);
+  // A string with commas is a font list as CSS writes it: it passes through as it is.
+  if (typeof value === 'string' && value.includes(',')) return value.trim();
   return (Array.isArray(value) ? value : [value])
     .map((name) => (generic.has(name) || /^[A-Za-z-]+$/.test(name) ? name : `"${String(name).replace(/"/g, '\\"')}"`))
     .join(', ');
@@ -220,6 +218,8 @@ function shadow(value, where) {
   const r = ref(value, where);
   if (typeof r === 'string') return r;
   if (r) value = r.resolved;
+  // A string with commas is a font list as CSS writes it: it passes through as it is.
+  if (typeof value === 'string' && value.includes(',')) return value.trim();
   return (Array.isArray(value) ? value : [value])
     .map((layer, index) => {
       const at = `${where}[${index}]`;
@@ -307,7 +307,7 @@ function measurable(name) {
   return { why: parseHex(name) ? `${name} is not opaque` : `there is no token named ${name}` };
 }
 
-if (typeof args.contrast === 'string') {
+function reportContrast() {
   let failed = 0;
   for (const pair of args.contrast.split(',')) {
     const [fg, bg] = pair.split(':').map((s) => s.trim());
@@ -324,6 +324,7 @@ if (typeof args.contrast === 'string') {
   }
   process.exit(failed ? 2 : 0);
 }
+if (typeof args.contrast === 'string' && typeof args.out !== 'string') reportContrast();
 
 // ---- write the CSS -------------------------------------------------------------------------
 const selector = typeof args.selector === 'string' ? args.selector : ':root';
@@ -339,6 +340,7 @@ const css = lines.join('\n');
 if (typeof args.out === 'string') {
   await fs.writeFile(path.resolve(args.out), css);
   process.stdout.write(`Wrote ${tokens.size} tokens to ${path.resolve(args.out)}\n`);
+  if (typeof args.contrast === 'string') reportContrast();
 } else {
   process.stdout.write(css);
 }

@@ -33,7 +33,7 @@ Each option is one self-contained HTML file:
 
 - Everything inline: styles and scripts in the file, images as data URLs. The page shows mock-ups in a sandbox with no network access, so an external stylesheet, font or image will not load.
 - It must be operable where that matters: hover and focus states, a dialog that opens and closes, a field that shows its error.
-- The page shows each option in a frame about 240 to 330 px wide and 300 px tall, and at full size after "Enlarge". Make the mock-up readable in both: let it shrink to the frame, or lay it out so that the part itself is what the small frame shows.
+- The page shows each option in a frame about 240 to 330 px wide and 300 px tall, and at full size after "Enlarge". Make the mock-up readable in both: let it shrink to the frame, or lay it out so that the part itself is what the small frame shows. An overall look has no single part: start its mock-up with a compact sampler (a heading, body text, the main and the quiet button, a field, a badge, a card) so the small frame already shows the look, and put a whole screen below it.
 - Use real text from the app, in the app's language, at realistic lengths. Show the part at a believable size and in a bit of surrounding context.
 - Follow everything in `preferences.md`.
 - Do not copy another product's screen or logo, even if the user's reference picture shows one. Take the layout idea, not the artwork.
@@ -62,7 +62,7 @@ Then describe the round in `proposals.json` (see `data-formats.md`):
 
 - `summary`: one line in the user's language saying what makes this option different.
 - `behaviorChange`: `true` when the way it is operated changes (a dialog becomes a side panel), not only the look. Such a change is replaced as its own piece of work in stage 7, and the page labels it.
-- `affectedScreens`: how many screens use the item, from the inventory. Count the screens of everything merged into the item as well: the chosen design replaces those too.
+- `affectedScreens`: how many screens use the item, from the inventory. Count the screens of everything merged into the item as well: the chosen design replaces those too. For the overall look (`direction`) it is the number of screens of the app.
 
 The page shows the item's own picture as the current design. When other looks were merged into the item, show their cases in the mock-up too (both dialogs the new dialog replaces), and say in the round's `note` what it stands in for.
 
@@ -72,7 +72,10 @@ Build and hand over:
 node <skill>/scripts/snapshot.mjs --label proposals      (before every round after the first)
 node <skill>/scripts/build-proposals.mjs
 node <skill>/scripts/serve.mjs                           (if it is not running)
+node <skill>/scripts/capture.mjs peek --page proposals --at <item id>
 ```
+
+The last command opens the page as the user will and saves a picture (`screenshots/pages/peek-proposals.png`): look at how each mock-up comes out in the small frame before you hand over.
 
 Tell the user, using the names the page shows (`assets/locales/<language>.json`, `verdict.*`): each item shows the current design beside the proposals; "Enlarge" flips between them at full size; under each item they answer and can add a comment and pictures; nothing is final until they choose "Decide on this". The end of the page lists what is still unanswered and says to tell you when they are done.
 
@@ -88,7 +91,7 @@ First copy the answer into the round it belongs to, so the history shows it: `ro
 | `revise` | New round containing only that option, reworked as the comment and pictures say. Keep its letter. A request to combine ("B, but with the buttons from A") is a revision of B. |
 | `reject_all` | If the comment does not say what was wrong, ask. Then a new round of three in a different direction. |
 | `later` | Leave it open. Go on with the rest. |
-| `revert` | Set `status: "reverted"`. Put the entry back to undecided in `decisions.json` (raise `revision`) and ask how it should be sorted instead. |
+| `revert` | Set `status: "reverted"`. Put the entry back to undecided in `decisions.json` (raise `revision`) and ask how it should be sorted instead. For the overall look (`direction`), it means they do not want a new look after all: ask, and set `direction` to `"keep"` when they confirm. |
 
 Rules that hold throughout:
 

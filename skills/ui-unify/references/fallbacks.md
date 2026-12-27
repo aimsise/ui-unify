@@ -33,6 +33,14 @@ Do not guess what a picture shows.
 - Reference pictures from the user: ask them to describe in words what they want from each, and record that in the entry's note.
 - Proposals for "redesign" items, and the visual checks in stages 6 and 7, need eyes. Hand those to an agent that can see images. Everything it needs is in the workspace; tell the user to ask it to continue from `status.mjs`.
 
+## The capture browser does not start
+
+`capture.mjs install` ends by starting the browser once, and says why when that fails. In order of preference:
+
+1. On Linux, when system libraries are missing: `capture.mjs install --with-deps`, after the user agrees (it changes their system and needs administrator rights).
+2. Set `capture.channel` in `config.json` to a browser that is already installed (`chrome`, `msedge`) and run `capture.mjs install` again.
+3. If neither is possible, capture as in the "No Node.js" table below: any other browser automation on the machine, or pictures taken by the user.
+
 ## No Node.js
 
 Ask first whether they would install it; it is the simplest path. If not:

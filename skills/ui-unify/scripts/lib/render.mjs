@@ -39,6 +39,8 @@ export async function pageData(root, page) {
     inventory,
     decisions,
     hasProposals: await exists(path.join(root, 'proposals.json')),
+    // Screens and states that were never put before the scan, each with its reason, so the page can say so.
+    leftOut: (Array.isArray(config.notCaptured) ? config.notCaptured : []).map((x) => ({ name: String(x?.name || ''), url: String(x?.url || ''), reason: String(x?.reason || '') })),
   };
   if (page === 'proposals') {
     data.proposals = await readJson(path.join(root, 'proposals.json'), emptyProposals());

@@ -4,7 +4,7 @@
 // references/ and the document is stored in its normal form.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { ACTIONS, VERDICTS, exists, fail, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
+import { ACTIONS, VERDICTS, checkFormat, exists, fail, parseArgs, readJson, resolveRoot, writeJson } from './lib/common.mjs';
 import { DOCS } from './lib/docs.mjs';
 
 const HELP = `Usage: node import.mjs [--file <exported.json>] [--doc decisions|feedback] [--root <dir>]
@@ -20,6 +20,7 @@ if (args.help) {
   process.exit(0);
 }
 const root = resolveRoot(args);
+await checkFormat(root);
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
 function imageType(buffer) {

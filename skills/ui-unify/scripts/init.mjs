@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { exists, nowIso, parseArgs, resolveRoot, writeJson } from './lib/common.mjs';
+import { FORMAT_VERSION, checkFormat, exists, nowIso, parseArgs, resolveRoot, writeJson } from './lib/common.mjs';
 
 const HELP = `Usage: node init.mjs [--root <dir>] [--language <code>] [--started-by explicit|auto]
 
@@ -21,6 +21,7 @@ if (args.help) {
 }
 
 const root = resolveRoot(args);
+await checkFormat(root);
 const created = [];
 
 async function ensureFile(name, content) {
@@ -40,7 +41,7 @@ for (const dir of ['screenshots', 'references', 'proposals', 'history', 'tools']
 await ensureFile('.gitignore', '*\n');
 
 await ensureFile('config.json', {
-  version: 1,
+  version: FORMAT_VERSION,
   language: typeof args.language === 'string' ? args.language : 'en',
   app: {
     baseUrl: 'http://127.0.0.1:3000',
@@ -61,7 +62,7 @@ await ensureFile('config.json', {
 });
 
 await ensureFile('state.json', {
-  version: 1,
+  version: FORMAT_VERSION,
   projectId: randomBytes(6).toString('hex'),
   stage: 1,
   stageName: 'discover',
